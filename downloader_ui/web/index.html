@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="app-session" content="APP_SESSION_TOKEN">
+  <meta name="description" content="YTDownloader — a local interface for yt-dlp.">
+  <title>YTDownloader</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="YTDownloader home"><span class="brand-icon">↓</span><span>YTDownloader<small>YOUR OFFLINE LIBRARY</small></span></a>
+      <div class="nav-label">WORKSPACE</div>
+      <a class="nav active" href="#new"><span>↧</span> New download <span class="nav-dot"></span></a>
+      <a class="nav" href="#library"><span>▤</span> Download history <span id="history-count" class="count">0</span></a>
+      <div class="sidebar-bottom"><div class="engine-mark"><span class="status-dot"></span> Powered by yt-dlp</div><p>Files stay on your computer.<br>No account needed.</p><span id="version">v0.2.0</span></div>
+    </aside>
+    <main>
+      <header class="topbar"><span>WORKSPACE <span class="slash">/</span> Downloads</span><span id="connection" class="connection"><span class="status-dot"></span> Connecting…</span></header>
+      <div class="content">
+        <section class="intro" id="new"><div class="eyebrow">LESS BUFFERING. MORE KEEPING.</div><h1>Your favorites.<br><span>Ready whenever you are.</span></h1><p>Save a video for later, or take just the audio with you.</p></section>
+        <section class="download-panel" aria-labelledby="panel-title">
+          <div class="panel-heading"><div class="section-icon">↧</div><div><h2 id="panel-title">New download</h2><p>A link is all you need to get started.</p></div><span class="local-badge">LOCAL & PRIVATE</span></div>
+          <form id="download-form">
+            <label for="url">YouTube link</label>
+            <div class="url-field"><span aria-hidden="true">↗</span><input id="url" name="url" type="url" placeholder="Paste a video or playlist link…" required autocomplete="off"><button id="paste" type="button" class="paste-button">Paste</button></div>
+            <div class="option-grid"><fieldset><legend>Download as</legend><div class="segmented"><label><input type="radio" name="mode" value="video" checked><span>▹ &nbsp; Video</span></label><label><input type="radio" name="mode" value="audio"><span>♫ &nbsp; Audio · MP3</span></label></div></fieldset><div><label for="quality">Video quality</label><select id="quality" name="quality"><option value="best">Best available</option><option value="2160">Up to 4K · 2160p</option><option value="1440">Up to 1440p</option><option value="1080">Up to Full HD · 1080p</option><option value="720">Up to HD · 720p</option><option value="480">Up to 480p</option><option value="360">Up to 360p</option></select></div></div>
+            <label for="output">Save to folder</label><div class="folder-field"><span aria-hidden="true">▱</span><input id="output" name="output" required placeholder="Loading your destination…" spellcheck="false"></div>
+            <div class="form-bottom"><label class="checkbox"><input id="playlist" name="playlist" type="checkbox"><span>Include the entire playlist</span></label><button id="download" class="primary" type="submit" disabled><span>↓</span> Start download</button></div>
+            <div id="form-error" class="error-message" role="alert" hidden></div>
+          </form>
+        </section>
+        <div class="helper-row"><span>◈ &nbsp; Original quality. No unnecessary re-encoding.</span><span>Download only content you have permission to save.</span></div>
+        <section class="library" id="library" aria-labelledby="library-title"><div class="library-heading"><div><h2 id="library-title">Your downloads <span id="library-count">0</span></h2><p>Progress, completed files, and anything to pick up later.</p></div><span class="session-note">Saved on this computer</span></div><div id="jobs"><div class="empty"><span class="empty-icon">↓</span><h3>Your offline collection starts here</h3><p>Paste a YouTube link above. Your downloads will appear here.</p></div></div></section>
+        <footer><span>YTDownloader</span><span id="engine-status">Checking download engine…</span></footer>
+      </div>
+    </main>
+  </div>
+</body></html>

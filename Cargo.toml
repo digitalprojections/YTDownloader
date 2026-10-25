@@ -1,0 +1,12 @@
+[package]
+name = "yt-downloader"
+version = "0.1.0"
+edition = "2024"
+description = "YTDownloader command-line video downloader"
+
+[dependencies]
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1

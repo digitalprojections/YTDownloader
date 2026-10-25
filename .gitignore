@@ -1,0 +1,12 @@
+/target/
+/.tools/
+/downloads/
+/.venv/
+/.local-data/
+*.log
+__pycache__/
+*.part
+*.ytdl
+.env
+.env.*
+!.env.example
