@@ -8,7 +8,7 @@ let initialized = false;
 let lastJobs = '';
 const pending = new Set();
 const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels = {running:'Downloading', cancelling:'Cancelling', completed:'Completed', error:'Failed', cancelled:'Cancelled', interrupted:'Interrupted'};
+const labels = {running:'Downloading', cancelling:'Cancelling', unavailable:'Unavailable', completed:'Completed', error:'Failed', cancelled:'Cancelled', interrupted:'Interrupted'};
 
 async function api(path, data) {
   const response = await fetch(path, {method: data ? 'POST' : 'GET', headers: {'X-App-Token':token, ...(data ? {'Content-Type':'application/json'} : {})}, ...(data ? {body:JSON.stringify(data)} : {})});
@@ -20,7 +20,10 @@ function error(message='') { $('form-error').textContent=message; $('form-error'
 function active() { return state?.jobs.some((j) => ['running','cancelling'].includes(j.state)); }
 function syncControls() {
   const audio = document.querySelector('input[name="mode"]:checked').value === 'audio';
-  $('quality').disabled = audio;
+  const subtitles = document.querySelector('input[name="mode"]:checked').value === 'subtitles';
+  $('quality').disabled = audio || subtitles;
+  $('subtitle-options').hidden = !subtitles;
+  $('language').disabled = !subtitles;
   $('download').disabled = !connected || submitting || active() || !state?.health.engine || !state?.health.ffmpeg;
   $('download').innerHTML = `<span>↓</span> ${submitting ? 'Starting…' : active() ? 'Download in progress' : 'Start download'}`;
 }
@@ -36,7 +39,7 @@ function renderJobs() {
   if (!state.jobs.length) return;
   $('jobs').innerHTML=state.jobs.map((job)=>{
     const busy=['running','cancelling'].includes(job.state);
-    const details=[job.request.mode==='audio'?'MP3 audio':job.request.quality==='best'?'Best available':`Up to ${job.request.quality}p`,job.request.playlist?'Playlist':'Single video'].join(' · ');
+    const details=[job.request.mode==='subtitles'?`SRT subtitles · ${job.request.language || 'en'}`:job.request.mode==='audio'?'MP3 audio':job.request.quality==='best'?'Best available':`Up to ${job.request.quality}p`,job.request.playlist?'Playlist':'Single video'].join(' · ');
     const percent=job.progress == null ? null : Math.max(0,Math.min(100,job.progress));
     const progress=busy?`<div class="progress-track" role="progressbar" aria-label="Download progress" ${percent==null?'':`aria-valuenow="${Math.round(percent)}"`} aria-valuemin="0" aria-valuemax="100"><div class="progress-fill ${percent==null?'indeterminate':''}" data-progress="${percent==null?30:percent}"></div></div>`:'';
     const message=busy?[job.stage,percent==null?'':`${percent.toFixed(0)}%`,speed(job.speed),eta(job.eta)].filter(Boolean).join(' · '):job.message;
@@ -54,6 +57,7 @@ async function refresh() {
     if (!initialized) {
       $('output').value=state.settings.output;
       $('quality').value=state.settings.quality;
+      $('language').value=state.settings.language || 'en';
       $('playlist').checked=state.settings.playlist;
       document.querySelector(`input[name="mode"][value="${state.settings.mode}"]`).checked=true;
       initialized=true;
@@ -82,7 +86,7 @@ async function startDownload(request) {
 $('download-form').addEventListener('submit',async(event)=>{
   event.preventDefault();
   if ($('download').disabled) return;
-  await startDownload({url:$('url').value.trim(), output:$('output').value.trim(), quality:$('quality').value, mode:document.querySelector('input[name="mode"]:checked').value, playlist:$('playlist').checked});
+  await startDownload({url:$('url').value.trim(), output:$('output').value.trim(), quality:$('quality').value, mode:document.querySelector('input[name="mode"]:checked').value, playlist:$('playlist').checked, language:$('language').value.trim()});
 });
 document.querySelectorAll('input[name="mode"]').forEach((input)=>input.addEventListener('change',syncControls));
 $('paste').addEventListener('click',async()=>{

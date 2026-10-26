@@ -1,6 +1,6 @@
 # YTDownloader
 
-Version **0.2.0** adds a Python browser interface on top of the existing [yt-dlp Python application](https://github.com/yt-dlp/yt-dlp). Downloads run through yt-dlp itself. No Rust code is needed to launch or use the interface.
+Version **0.3.0** adds a Python browser interface on top of the existing [yt-dlp Python application](https://github.com/yt-dlp/yt-dlp). Downloads run through yt-dlp itself. No Rust code is needed to launch or use the interface.
 
 ## Start on Windows
 
@@ -15,7 +15,7 @@ For first-time setup, run `./scripts/setup.ps1`. Python 3.11 or newer is recomme
 ## Download
 
 1. Paste a YouTube video or playlist link.
-2. Choose video or MP3 audio and a maximum video resolution.
+2. Choose video, MP3 audio, or Subtitles · SRT. For subtitles, enter a language code such as en, ja, or uz (or all). Video quality applies only to video.
 3. Enter the destination folder. Enable the playlist option to include the entire playlist.
 4. Start the download and follow live progress and processing status.
 5. Use Cancel, Retry, or Open folder as applicable.
@@ -32,7 +32,7 @@ The server listens only on `127.0.0.1`. API requests require a per-launch sessio
 ./scripts/verify-ui.ps1
 ```
 
-Runs Python unit and HTTP tests, Python syntax checks, JavaScript syntax checks, and a version smoke check. Offline tests and live browser/download checks are separate.
+Runs Python unit and HTTP tests, a real offline yt-dlp/FFmpeg SRT conversion fixture (`scripts/verify-subtitles.py`), Python syntax checks, JavaScript syntax checks, and a version smoke check. Offline tests and live browser/download checks are separate.
 
 Headless launch for development:
 
@@ -45,3 +45,15 @@ The previously created Rust CLI remains independent in `src/`, with its original
 ```powershell
 ./.tools/venv/Scripts/python.exe -m yt_dlp "YOUTUBE_URL"
 ```
+
+## SRT subtitle extraction
+
+Select **Subtitles · SRT** to save timed subtitle text without downloading media. Available manual captions are preferred; automatic captions are included when available. FFmpeg converts captions to SRT. This extracts existing captions rather than transcribing speech. Missing captions show **Unavailable**; connection and conversion failures show **Failed**. Completed jobs list only existing SRT files and support Open folder and Download again.
+
+The Rust CLI also supports subtitle extraction:
+
+```powershell
+./target/release/yt-downloader.exe --subtitles --sub-lang ja "YOUTUBE_URL"
+```
+
+The default subtitle language is English (`en`). `--sub-lang all` includes available languages and excludes live chat.

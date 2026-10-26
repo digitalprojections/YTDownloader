@@ -34,6 +34,21 @@ class RequestTests(unittest.TestCase):
         self.assertIn("bv*[height<=720]+ba/b[height<=720]", command)
         self.assertEqual(command[-2:], ["--", "https://youtu.be/a"])
 
+    def test_subtitles_command_skips_media_and_converts_to_srt(self):
+        request = validate_request({"url": "https://youtu.be/a", "mode": "subtitles", "language": "ja", "quality": "720"})
+        command = build_command(request)
+        self.assertEqual(request["quality"], "best")
+        for flag in ["--skip-download", "--write-subs", "--write-auto-subs", "--convert-subs"]:
+            self.assertIn(flag, command)
+        self.assertEqual(command[command.index("--sub-langs") + 1], "ja")
+        self.assertNotIn("--format", command)
+        self.assertIn("after_video:UI_SUBS:%(requested_downloads)j", command)
+
+    def test_subtitle_language_is_validated(self):
+        for language in ["", "--exec", "en,ja", None]:
+            with self.assertRaises(ValueError):
+                validate_request({"url": "https://youtu.be/a", "mode": "subtitles", "language": language})
+
     def test_network_errors_have_a_readable_summary(self):
         self.assertIn("Check your connection", error_summary("ERROR: Unable to download API page: Failed to establish connection"))
         self.assertLessEqual(len(error_summary("x" * 500)), 240)
@@ -102,6 +117,23 @@ class LifecycleTests(unittest.TestCase):
             with patch("downloader_ui.service.subprocess.Popen", return_value=process):
                 service._run(job)
             self.assertEqual(job["state"], "error")
+
+    def test_subtitle_delivery_and_unavailable_states(self):
+        for delivered in [True, False]:
+            with self.subTest(delivered=delivered), tempfile.TemporaryDirectory() as folder:
+                service = DownloadService(folder)
+                target = Path(folder) / "captions.en.srt"
+                if delivered:
+                    target.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n")
+                job = {"id": "srt", "request": validate_request({"url": "https://youtu.be/a", "mode": "subtitles"}), "state": "running", "logs": [], "files": []}
+                service.jobs = [job]
+                payload = [{"__files_to_move": {str(target): str(target)}}]
+                output = 'UI_SUBS:' + json.dumps(payload) + '\n'
+                process = type("FakeProcess", (), {"stdout": io.StringIO(output), "wait": lambda self: 0})()
+                with patch("downloader_ui.service.subprocess.Popen", return_value=process):
+                    service._run(job)
+                self.assertEqual(job["state"], "completed" if delivered else "unavailable")
+                self.assertEqual(job["files"], [str(target)] if delivered else [])
 
     def test_cancel_before_spawn_does_not_launch_process(self):
         with tempfile.TemporaryDirectory() as folder:

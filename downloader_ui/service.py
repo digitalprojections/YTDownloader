@@ -3,6 +3,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
 QUALITIES = {"best", "360", "480", "720", "1080", "1440", "2160"}
-DEFAULTS = {"output": str(ROOT / "downloads"), "quality": "best", "mode": "video", "playlist": False}
+DEFAULTS = {"output": str(ROOT / "downloads"), "quality": "best", "mode": "video", "playlist": False, "language": "en"}
 
 
 def validate_request(data):
@@ -27,14 +28,16 @@ def validate_request(data):
     } or any(c.isspace() or ord(c) < 32 for c in url)):
         raise ValueError("Enter a valid YouTube video or playlist link.")
     result = {**DEFAULTS, **{k: data[k] for k in DEFAULTS if k in data}, "url": url}
-    if result["quality"] not in QUALITIES or result["mode"] not in {"video", "audio"}:
+    if result["quality"] not in QUALITIES or result["mode"] not in {"video", "audio", "subtitles"}:
         raise ValueError("Choose an available format and quality.")
+    if not isinstance(result["language"], str) or not re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*|all", result["language"]):
+        raise ValueError("Enter a subtitle language code, such as en, ja, uz, or all.")
     if not isinstance(result["playlist"], bool):
         raise ValueError("Invalid playlist option.")
     if not isinstance(result["output"], str) or not result["output"].strip():
         raise ValueError("Enter a destination folder.")
     result["output"] = str(Path(result["output"]).expanduser().resolve())
-    if result["mode"] == "audio":
+    if result["mode"] in {"audio", "subtitles"}:
         result["quality"] = "best"
     return result
 
@@ -48,7 +51,12 @@ def build_command(request):
                "--print", "after_move:UI_FILE:%(filepath)j",
                "--yes-playlist" if request["playlist"] else "--no-playlist",
                "--paths", request["output"], "--output", "%(title).180B [%(id)s].%(ext)s"]
-    if request["mode"] == "audio":
+    if request["mode"] == "subtitles":
+        command += ["--skip-download", "--write-subs", "--write-auto-subs",
+                    "--sub-langs", "all,-live_chat" if request["language"] == "all" else request["language"],
+                    "--sub-format", "srt/vtt/best", "--convert-subs", "srt",
+                    "--print", "after_video:UI_SUBS:%(requested_downloads)j"]
+    elif request["mode"] == "audio":
         command += ["--extract-audio", "--audio-format", "mp3", "--audio-quality", "0"]
     else:
         height = request["quality"]
@@ -157,13 +165,24 @@ class DownloadService:
                     job["stage"] = "Processing media"
                     job["progress"] = None
                     return
+                if line.startswith("UI_SUBS:"):
+                    downloads = json.loads(line[len("UI_SUBS:"):]) or []
+                    paths = [path for item in downloads for path in (item.get("__files_to_move") or {}).values() if path]
+                    for filename in paths:
+                        path = Path(filename).resolve()
+                        if path.suffix.lower() == ".srt" and path.is_file() and str(path) not in job["files"]:
+                            job["files"].append(str(path))
+                            job["title"] = path.stem
+                    return
                 if line.startswith("UI_FILE:"):
+                    if job.get("request", {}).get("mode") == "subtitles":
+                        return
                     path = Path(json.loads(line[len("UI_FILE:"):])).resolve()
                     if path.is_file() and str(path) not in job["files"]:
                         job["files"].append(str(path))
                         job["title"] = path.stem
                     return
-            except (ValueError, TypeError, OSError):
+            except (ValueError, TypeError, OSError, KeyError):
                 pass
             job["logs"].append(line[-2000:])
             del job["logs"][:-80]
@@ -189,6 +208,9 @@ class DownloadService:
                     job.update(state="cancelled", stage="Cancelled", message="Partial files are preserved. Retry to resume.")
                 elif code == 0 and job["files"]:
                     job.update(state="completed", stage="Complete", progress=100, message="Your files are ready.")
+                elif code == 0 and job["request"]["mode"] == "subtitles":
+                    job.update(state="unavailable", stage="Subtitles unavailable",
+                               message="No SRT subtitles were delivered for the selected language. Try another language or video.")
                 else:
                     detail = next((line for line in reversed(job["logs"]) if "ERROR:" in line), "No completed file was returned by yt-dlp.")
                     job.update(state="error", stage="Download failed", message=error_summary(detail))
