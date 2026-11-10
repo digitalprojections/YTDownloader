@@ -13,7 +13,7 @@
       <div class="nav-label">WORKSPACE</div>
       <a class="nav active" href="#new"><span>↧</span> New download <span class="nav-dot"></span></a>
       <a class="nav" href="#library"><span>▤</span> Download history <span id="history-count" class="count">0</span></a>
-      <div class="sidebar-bottom"><div class="engine-mark"><span class="status-dot"></span> Powered by yt-dlp</div><p>Files stay on your computer.<br>No account needed.</p><span id="version">v0.3.0</span></div>
+      <div class="sidebar-bottom"><div class="engine-mark"><span class="status-dot"></span> Powered by yt-dlp</div><p>Files stay on your computer.<br>No account needed.</p><span id="version">v0.4.0</span></div>
     </aside>
     <main>
       <header class="topbar"><span>WORKSPACE <span class="slash">/</span> Downloads</span><span id="connection" class="connection"><span class="status-dot"></span> Connecting…</span></header>
@@ -32,7 +32,13 @@
           </form>
         </section>
         <div class="helper-row"><span>◈ &nbsp; Original quality. No unnecessary re-encoding.</span><span>Download only content you have permission to save.</span></div>
-        <section class="library" id="library" aria-labelledby="library-title"><div class="library-heading"><div><h2 id="library-title">Your downloads <span id="library-count">0</span></h2><p>Progress, completed files, and anything to pick up later.</p></div><span class="session-note">Saved on this computer</span></div><div id="jobs"><div class="empty"><span class="empty-icon">↓</span><h3>Your offline collection starts here</h3><p>Paste a YouTube link above. Your downloads will appear here.</p></div></div></section>
+        <section class="library" id="library" aria-labelledby="library-title"><div class="library-heading"><div><h2 id="library-title">Your downloads <span id="library-count">0</span></h2><p>Progress, completed files, and anything to pick up later.</p></div><span class="session-note">Saved on this computer</span></div>
+          <div id="player" hidden>
+            <strong id="track-title"></strong>
+            <audio id="audio" controls preload="none" aria-labelledby="track-title"></audio>
+            <span id="playback-status" role="status"></span>
+          </div>
+          <div id="jobs"><div class="empty"><span class="empty-icon">↓</span><h3>Your offline collection starts here</h3><p>Paste a YouTube link above. Your downloads will appear here.</p></div></div></section>
         <footer><span>YTDownloader</span><span id="engine-status">Checking download engine…</span></footer>
       </div>
     </main>

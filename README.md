@@ -1,6 +1,6 @@
 # YTDownloader
 
-Version **0.3.0** adds a Python browser interface on top of the existing [yt-dlp Python application](https://github.com/yt-dlp/yt-dlp). Downloads run through yt-dlp itself. No Rust code is needed to launch or use the interface.
+Version **0.4.0** adds MP3 playback to the Python browser interface for the [yt-dlp Python application](https://github.com/yt-dlp/yt-dlp). Downloads run through yt-dlp itself. No Rust code is needed to launch or use the interface.
 
 ## Start on Windows
 
@@ -18,7 +18,7 @@ For first-time setup, run `./scripts/setup.ps1`. Python 3.11 or newer is recomme
 2. Choose video, MP3 audio, or Subtitles · SRT. For subtitles, enter a language code such as en, ja, or uz (or all). Video quality applies only to video.
 3. Enter the destination folder. Enable the playlist option to include the entire playlist.
 4. Start the download and follow live progress and processing status.
-5. Use Cancel, Retry, or Open folder as applicable.
+5. For an MP3, click **Listen** in download history to play, pause, or seek. Each saved playlist track has its own Listen button. Older audio downloads work too.
 
 The interface currently runs one download job at a time; yt-dlp handles playlist items. Settings and the latest 50 jobs are saved in ignored `.local-data` files. Interrupted downloads can be retried. Partial files are preserved for yt-dlp to resume. Completion requires a successful yt-dlp exit and at least one delivered file that exists on disk. A failed playlist may still leave completed individual files, which remain accessible.
 

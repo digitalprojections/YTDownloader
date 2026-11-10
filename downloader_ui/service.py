@@ -237,6 +237,17 @@ class DownloadService:
                 else:
                     process.terminate()
 
+    def audio_file(self, job_id, index):
+        with self.lock:
+            job = next((j for j in self.jobs if j["id"] == job_id), None)
+            if not job or job["request"]["mode"] != "audio" or not 0 <= index < len(job["files"]):
+                raise FileNotFoundError
+            path = Path(job["files"][index]).resolve()
+            folder = Path(job["request"]["output"]).resolve()
+        if path.suffix.lower() != ".mp3" or not path.is_relative_to(folder) or not path.is_file():
+            raise FileNotFoundError
+        return path
+
     def open_folder(self, job_id):
         with self.lock:
             job = next((j for j in self.jobs if j["id"] == job_id), None)

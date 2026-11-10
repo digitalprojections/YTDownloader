@@ -2,3 +2,10 @@
 @media(max-width:430px){.option-grid{grid-template-columns:1fr;gap:20px}.segmented span{font-size:12px;white-space:nowrap}select{font-size:12px}form>label,.option-grid label[for],legend,.checkbox{font-size:12px}.primary{font-size:13px}.job h3{font-size:13px}.job-meta,.job-message,.secondary{font-size:11px}}
 
 .segmented{flex-wrap:wrap;height:auto}.segmented label{min-width:110px}#subtitle-options{margin:0 0 20px}#subtitle-options label{display:block;font-size:11px;color:#b7beca;margin-bottom:10px}#language{max-width:100%;padding:10px 12px;border:1px solid #343943;border-radius:7px;background:#12151a;color:#dce0e7}#subtitle-help{font-size:12px;color:var(--muted);line-height:1.6}.badge.unavailable{color:#e2c783}
+
+#player { padding: 16px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; background: #191c22; }
+#track-title, #playback-status { display: block; overflow-wrap: anywhere; font-size: 13px; }
+#player audio { display: block; width: 100%; margin-top: 8px; }
+#playback-status:not(:empty) { margin-top: 8px; color: var(--muted); }
+.job-actions { flex-wrap: wrap; min-width: 0; }
+.secondary.listen { color: var(--green); white-space: normal; overflow-wrap: anywhere; }

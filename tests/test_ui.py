@@ -176,6 +176,46 @@ class HttpTests(unittest.TestCase):
         with urlopen(request) as response:
             self.assertIn("health", json.load(response))
 
+    def audio_fixture(self):
+        path = Path(self.temp.name) / "Chapter 1.mp3"
+        path.write_bytes(b"0123456789")
+        self.server.service.jobs = [{"id": "abc", "files": [str(path)], "request": {
+            "output": self.temp.name, "mode": "audio"}}]
+        with urlopen(self.url) as page:
+            cookie = page.headers["Set-Cookie"].split(";", 1)[0]
+        return self.url + "/audio/abc/0", {"Cookie": cookie}
+
+    def test_plays_recorded_mp3_and_seeks(self):
+        url, headers = self.audio_fixture()
+        with urlopen(Request(url, headers=headers)) as response:
+            self.assertEqual(response.headers["Content-Type"], "audio/mpeg")
+            self.assertEqual(response.read(), b"0123456789")
+        for interval, expected, content_range in [
+            ("2-5", b"2345", "2-5"), ("7-", b"789", "7-9"), ("-2", b"89", "8-9")]:
+            with self.subTest(interval=interval), urlopen(Request(
+                    url, headers={**headers, "Range": "bytes=" + interval})) as response:
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.headers["Content-Range"], f"bytes {content_range}/10")
+                self.assertEqual(response.read(), expected)
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(Request(url, headers={**headers, "Range": "bytes=10-"}))
+        self.assertEqual(caught.exception.code, 416)
+
+    def test_playback_requires_session_and_existing_recorded_audio(self):
+        url, headers = self.audio_fixture()
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(url)
+        self.assertEqual(caught.exception.code, 403)
+        job = self.server.service.jobs[0]
+        path = Path(job["files"][0])
+        for mode, output, filename in [("video", path.parent, path),
+                ("audio", path.parent / "other", path), ("audio", path.parent, path.with_suffix(".vtt")),
+                ("audio", path.parent, path.with_name("moved.mp3"))]:
+            with self.subTest(mode=mode, filename=filename), self.assertRaises(HTTPError) as caught:
+                job.update(files=[str(filename)], request={"mode": mode, "output": str(output)})
+                urlopen(Request(url, headers=headers))
+            self.assertEqual(caught.exception.code, 404)
+
     def test_mutation_rejects_cross_origin(self):
         request = Request(self.url + "/api/download", data=b'{}', headers={"X-App-Token": self.token, "Origin": "https://example.org"})
         with self.assertRaises(HTTPError) as caught:

@@ -29,6 +29,48 @@ function syncControls() {
 }
 function speed(bytes) { if (!bytes) return ''; return bytes > 1048576 ? `${(bytes/1048576).toFixed(1)} MB/s` : `${Math.round(bytes/1024)} KB/s`; }
 function eta(seconds) { return seconds == null ? '' : seconds > 60 ? `${Math.ceil(seconds/60)} min remaining` : `${Math.ceil(seconds)} sec remaining`; }
+function trackName(path) {
+  return path.split(/[\\/]/).pop().replace(/\.mp3$/i, '');
+}
+function listenButtons(job) {
+  if (job.request.mode !== 'audio') return '';
+  return job.files.map((path, index) => {
+    if (!/\.mp3$/i.test(path)) return '';
+    const name = escapeHtml(trackName(path));
+    return `<button class="secondary listen" data-action="listen" data-id="${escapeHtml(job.id)}" data-index="${index}" aria-label="Listen to ${name}" ${connected ? '' : 'disabled'}>▶ Listen${job.files.length > 1 ? ' · ' + name : ''}</button>`;
+  }).join('');
+}
+
+const audio = $('audio');
+const playbackStatus = $('playback-status');
+function listen(job, index) {
+  const source = new URL(`/audio/${encodeURIComponent(job.id)}/${index}`, location.href).href;
+  $('player').hidden = false;
+  $('track-title').textContent = trackName(job.files[index]);
+  if (audio.src !== source || audio.error) {
+    playbackStatus.textContent = 'Loading audio…';
+    audio.src = source;
+  } else if (audio.ended) {
+    audio.currentTime = 0;
+  }
+  audio.play().catch((err) => {
+    if (audio.src === source && err.name === 'NotAllowedError') {
+      playbackStatus.textContent = 'Press Play in the audio controls.';
+    }
+  });
+  $('player').scrollIntoView({block: 'nearest'});
+}
+audio.addEventListener('playing', () => { playbackStatus.textContent = ''; });
+audio.addEventListener('error', async () => {
+  const source = audio.src;
+  let message = 'Playback failed. Try opening the MP3 from its folder.';
+  try {
+    const response = await fetch(source, {method: 'HEAD'});
+    if (response.status === 404) message = 'Audio file unavailable. Restore it to its saved folder or download it again.';
+    if (response.status === 403) message = 'Reload the app to reconnect the player.';
+  } catch { message = 'The local player lost its connection. Reopen the app and try again.'; }
+  if (audio.src === source && audio.error) playbackStatus.textContent = message;
+});
 function renderJobs() {
   const serialized = JSON.stringify(state.jobs);
   if (serialized === lastJobs) return;
@@ -44,7 +86,7 @@ function renderJobs() {
     const progress=busy?`<div class="progress-track" role="progressbar" aria-label="Download progress" ${percent==null?'':`aria-valuenow="${Math.round(percent)}"`} aria-valuemin="0" aria-valuemax="100"><div class="progress-fill ${percent==null?'indeterminate':''}" data-progress="${percent==null?30:percent}"></div></div>`:'';
     const message=busy?[job.stage,percent==null?'':`${percent.toFixed(0)}%`,speed(job.speed),eta(job.eta)].filter(Boolean).join(' · '):job.message;
     const title=!busy&&job.title==='Connecting to YouTube…'?'YouTube download':job.title;
-    return `<article class="job" data-id="${job.id}"><div class="job-top"><span class="job-icon">${job.request.mode==='audio'?'♫':'▹'}</span><div class="job-info"><h3>${escapeHtml(title)}</h3><div class="job-meta">${escapeHtml(details)}</div></div><span class="badge ${job.state}">${labels[job.state]||escapeHtml(job.state)}</span></div>${progress}<div class="job-bottom"><div class="job-message ${job.state==='error'?'error':''}" role="status">${escapeHtml(message)}${job.state==='completed'?` · ${job.files.length} file${job.files.length===1?'':'s'}`:''}</div><div class="job-actions">${job.state==='running'?`<button class="secondary" data-action="cancel" data-id="${job.id}" ${pending.has(job.id)?'disabled':''}>Cancel</button>`:''}${!busy?`<button class="secondary" data-action="retry" data-id="${job.id}" ${active()||!connected||pending.has(job.id)?'disabled':''}>${job.state==='completed'?'Download again':'Retry'}</button>`:''}${job.files.length?`<button class="secondary" data-action="open-folder" data-id="${job.id}" ${!connected||pending.has(job.id)?'disabled':''}>Open folder ↗</button>`:''}</div></div>${job.logs.length?`<details data-job="${job.id}" ${expanded.has(job.id)?'open':''}><summary>Download details</summary><pre>${escapeHtml(job.logs.join('\n'))}</pre></details>`:''}</article>`;
+    return `<article class="job" data-id="${job.id}"><div class="job-top"><span class="job-icon">${job.request.mode==='audio'?'♫':'▹'}</span><div class="job-info"><h3>${escapeHtml(title)}</h3><div class="job-meta">${escapeHtml(details)}</div></div><span class="badge ${job.state}">${labels[job.state]||escapeHtml(job.state)}</span></div>${progress}<div class="job-bottom"><div class="job-message ${job.state==='error'?'error':''}" role="status">${escapeHtml(message)}${job.state==='completed'?` · ${job.files.length} file${job.files.length===1?'':'s'}`:''}</div><div class="job-actions">${listenButtons(job)}${job.state==='running'?`<button class="secondary" data-action="cancel" data-id="${job.id}" ${pending.has(job.id)?'disabled':''}>Cancel</button>`:''}${!busy?`<button class="secondary" data-action="retry" data-id="${job.id}" ${active()||!connected||pending.has(job.id)?'disabled':''}>${job.state==='completed'?'Download again':'Retry'}</button>`:''}${job.files.length?`<button class="secondary" data-action="open-folder" data-id="${job.id}" ${!connected||pending.has(job.id)?'disabled':''}>Open folder ↗</button>`:''}</div></div>${job.logs.length?`<details data-job="${job.id}" ${expanded.has(job.id)?'open':''}><summary>Download details</summary><pre>${escapeHtml(job.logs.join('\n'))}</pre></details>`:''}</article>`;
   }).join('');
   document.querySelectorAll('[data-progress]').forEach((element)=>{element.style.width=`${element.dataset.progress}%`;});
 }
@@ -97,6 +139,10 @@ $('jobs').addEventListener('click',async(event)=>{
   const button=event.target.closest('button[data-action]');
   if(!button||button.disabled) return;
   const {id,action}=button.dataset;
+  if (action === 'listen') {
+    listen(state.jobs.find((job) => job.id === id), Number(button.dataset.index));
+    return;
+  }
   pending.add(id); button.disabled=true; error();
   try {
     if(action==='retry') await startDownload(state.jobs.find((job)=>job.id===id).request);

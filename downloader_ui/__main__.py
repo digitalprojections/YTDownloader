@@ -1,8 +1,11 @@
 """Loopback-only HTTP face for yt-dlp. No third-party web framework required."""
 import argparse
+from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import re
 import secrets
 import threading
 from urllib.parse import urlsplit
@@ -12,9 +15,24 @@ from . import __version__
 from .service import DownloadService, ROOT
 
 
+def byte_range(header, size):
+    if header is None:
+        return 0, size
+    match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", header)
+    if not match or not any(match.groups()):
+        raise ValueError
+    first, last = match.groups()
+    start = int(first) if first else max(0, size - int(last))
+    stop = min(size, int(last) + 1) if first and last else size
+    if start >= stop:
+        raise ValueError
+    return start, stop
+
+
 def create_server(port=8765, data_dir=None):
     service = DownloadService(data_dir or ROOT / ".local-data")
     token = secrets.token_urlsafe(32)
+    audio_token = secrets.token_urlsafe(32)
     assets = Path(__file__).parent / "web"
 
     class Handler(BaseHTTPRequestHandler):
@@ -29,17 +47,76 @@ def create_server(port=8765, data_dir=None):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
+            if self.path == "/" and status == 200:
+                self.send_header("Set-Cookie", f"yt_audio={audio_token}; HttpOnly; SameSite=Strict; Path=/audio/")
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
             self.end_headers()
-            self.wfile.write(payload)
+            if self.command != "HEAD":
+                self.wfile.write(payload)
 
         def trusted_host(self):
             return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+        def serve_audio(self, path):
+            cookies = SimpleCookie()
+            try:
+                cookies.load(self.headers.get("Cookie", ""))
+            except CookieError:
+                pass
+            cookie = cookies.get("yt_audio")
+            if not cookie or cookie.value != audio_token:
+                return self.reply(403, {"error": "Reload the app to listen."})
+            match = re.fullmatch(r"/audio/([a-zA-Z0-9_-]+)/([0-9]{1,10})", path)
+            if not match:
+                return self.reply(404, {"error": "Track unavailable."})
+            try:
+                track = service.audio_file(match[1], int(match[2])).open("rb")
+            except (OSError, RuntimeError):
+                return self.reply(404, {"error": "Audio file unavailable."})
+            with track:
+                size = os.fstat(track.fileno()).st_size
+                requested = self.headers.get("Range")
+                try:
+                    start, stop = byte_range(requested, size)
+                except ValueError:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(206 if requested else 200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(stop - start))
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if requested:
+                    self.send_header("Content-Range", f"bytes {start}-{stop - 1}/{size}")
+                self.end_headers()
+                if self.command == "HEAD":
+                    return
+                track.seek(start)
+                remaining = stop - start
+                try:
+                    while remaining:
+                        chunk = track.read(min(128 * 1024, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+                except ConnectionError:
+                    pass  # Seeking or pausing can close an in-flight media request.
+
+        def do_HEAD(self):
+            self.do_GET()
 
         def do_GET(self):
             if not self.trusted_host():
                 return self.reply(403, {"error": "Invalid local host."})
             path = urlsplit(self.path).path
+            if path.startswith("/audio/"):
+                return self.serve_audio(path)
             if path == "/api/state":
                 if self.headers.get("X-App-Token") != token:
                     return self.reply(403, {"error": "Invalid session."})
