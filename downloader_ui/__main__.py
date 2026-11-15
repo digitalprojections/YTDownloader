@@ -12,7 +12,8 @@ from urllib.parse import urlsplit
 import webbrowser
 
 from . import __version__
-from .service import DownloadService, ROOT
+from .service import DownloadService, DATA_DIR
+from urllib.request import urlopen
 
 
 def byte_range(header, size):
@@ -30,7 +31,7 @@ def byte_range(header, size):
 
 
 def create_server(port=8765, data_dir=None):
-    service = DownloadService(data_dir or ROOT / ".local-data")
+    service = DownloadService(data_dir or DATA_DIR)
     token = secrets.token_urlsafe(32)
     audio_token = secrets.token_urlsafe(32)
     assets = Path(__file__).parent / "web"
@@ -163,6 +164,14 @@ def create_server(port=8765, data_dir=None):
     return server
 
 
+def already_running(port):
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/", timeout=3) as page:
+            return b"<title>YTDownloader</title>" in page.read(4096)
+    except OSError:
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description="YTDownloader — local interface for yt-dlp")
     parser.add_argument("--port", type=int, default=8765)
@@ -172,7 +181,12 @@ def main():
     try:
         server = create_server(args.port)
     except OSError as error:
-        parser.exit(1, f"Cannot start the local interface: {error}. Check whether it is already running.\n")
+        if already_running(args.port):
+            print(f"YTDownloader is already running at http://127.0.0.1:{args.port}/")
+            if not args.no_browser:
+                webbrowser.open(f"http://127.0.0.1:{args.port}/")
+            return
+        parser.exit(1, f"Cannot start the local interface: {error}. Port {args.port} may be used by another app.\n")
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"YTDownloader {__version__} • {url}\nPress Ctrl+C to close the app.", flush=True)
     if not args.no_browser:
