@@ -48,6 +48,7 @@ try {
         --distpath $dist --workpath $work --specpath $work --paths $root `
         --add-data "$root/downloader_ui/web;downloader_ui/web" `
         --hidden-import downloader_ui.transcribe `
+        --hidden-import downloader_ui.react `
         --collect-submodules yt_dlp --collect-all yt_dlp_ejs `
         --collect-all faster_whisper --collect-all ctranslate2 `
         --exclude-module tkinter `

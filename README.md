@@ -1,6 +1,6 @@
 # YTDownloader
 
-Version **0.5.0** adds local speech-to-text transcription and a portable Windows build you can share. It is the Python browser interface for the [yt-dlp Python application](https://github.com/yt-dlp/yt-dlp). Downloads run through yt-dlp itself. No Rust code is needed to launch or use the interface.
+Version **0.7.0** adds the visual **Reaction editor** and **categories** for the downloads list. 0.6.0 added React mode. 0.5.0 added local speech-to-text transcription and a portable Windows build you can share. It is the Python browser interface for the [yt-dlp Python application](https://github.com/yt-dlp/yt-dlp). Downloads run through yt-dlp itself. No Rust code is needed to launch or use the interface.
 
 ## Share it with others (portable Windows build)
 
@@ -10,8 +10,8 @@ Version **0.5.0** adds local speech-to-text transcription and a portable Windows
 
 This produces two files in `dist/`:
 
-- **`YTDownloader-Setup-0.5.0.exe`** — the installer, and what most people should get. Double-click, click Install, done: no admin rights, Start Menu and desktop shortcuts, opens the app at the end, and uninstalls from Windows Settings → Apps (optionally removing settings and speech models too). Needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) on the build machine (`winget install JRSoftware.InnoSetup`).
-- **`YTDownloader-0.5.0-win64.zip`** — portable version: unzip and double-click `YTDownloader.exe`, no install.
+- **`YTDownloader-Setup-0.7.0.exe`** — the installer, and what most people should get. Double-click, click Install, done: no admin rights, Start Menu and desktop shortcuts, opens the app at the end, and uninstalls from Windows Settings → Apps (optionally removing settings and speech models too). Needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) on the build machine (`winget install JRSoftware.InnoSetup`).
+- **`YTDownloader-0.7.0-win64.zip`** — portable version: unzip and double-click `YTDownloader.exe`, no install.
 
 Nothing else needs installing for either: Python, yt-dlp, the Whisper transcriber, FFmpeg, and Deno (the JavaScript runtime yt-dlp needs for YouTube) are bundled. `packaging/README-FIRST.txt` is included for them.
 
@@ -87,3 +87,27 @@ The Rust CLI also supports subtitle extraction:
 ```
 
 The default subtitle language is English (`en`). `--sub-lang all` includes available languages and excludes live chat.
+
+## Reaction videos (React mode)
+
+Choose **React**, put the video you are reacting to in the first field and your reaction recording in the second. Each can be a YouTube link or a file path on this computer. The app downloads any YouTube sources (up to the chosen quality, Best = 1080p), then FFmpeg combines both into `<main clip> - reaction.mp4`, as long as the main clip:
+
+- **Layout**: reaction in a corner (picture-in-picture with a white border, size 20–50% of the width), side by side 1920×1080, or stacked 1080×1920 for Shorts / Reels / TikTok.
+- **Sound**: *Both · duck clip* (default) lowers the main clip whenever the reactor talks; or both equal, main clip only, reaction only.
+- **Reaction starts at**: seconds into the main clip where the reaction begins, to line up a recording started early.
+
+Encoding uses NVIDIA NVENC when available and falls back to x264. **▶ Watch** plays the result in the app. The worker can also be run directly: `python -m downloader_ui.react --main A --reaction B --output FOLDER --layout pip|side|stack --audio duck|mix|main|reaction --offset 0`.
+
+## Reaction editor (`/editor`)
+
+Open **Reaction editor** in the sidebar. Load the **target** (the clip you react to) and the **influencer** (your reaction) with Browse…, a pasted path, a YouTube link (downloaded first), or the T / I buttons next to your downloaded videos.
+
+- **Canvas**: 16:9, 9:16, 1:1, 4:5 or 4K. Both clips show live on it.
+- **Arrange**: drag to move (snaps to edges, centers and the other clip), corners resize, side handles crop, Shift+drag moves the picture inside its box, arrow keys nudge. Fill box / Whole picture, border, bring to front / send back, exact X/Y/W/H. One-click layouts: corners, side by side, stacked, reaction on top, reaction full screen, swap.
+- **Timeline**: drag the purple bar (or use −/+ = one frame, `,` / `.`) to set where the reaction starts; drag the yellow handles or press `[` / `]` to cut the target. Play previews both clips in sync.
+- **Sound**: volume per clip, and lowering the target while you talk (in the render).
+- **Render video** writes `<target> - reaction.mp4` (NVENC when available) and shows Watch / Open folder. The work in progress is kept in the browser between sessions.
+
+## Categories
+
+Above the downloads list: type tabs (All, Videos, Audio, Subtitles, Transcripts, Reactions) and your own categories. Pick a category when starting a job (form or editor) or change it on any item; ⋯ renames or deletes a category. Categories are labels saved in `categories.json`/`history.json`; files are not moved.

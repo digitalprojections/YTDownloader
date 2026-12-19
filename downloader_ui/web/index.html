@@ -13,30 +13,47 @@
       <div class="nav-label">WORKSPACE</div>
       <a class="nav active" href="#new"><span>↧</span> New download <span class="nav-dot"></span></a>
       <a class="nav" href="#library"><span>▤</span> Download history <span id="history-count" class="count">0</span></a>
+      <a class="nav editor-link" href="/editor"><span>◧</span> Reaction editor <span class="count">NEW</span></a>
       <div class="sidebar-bottom"><div class="engine-mark"><span class="status-dot"></span> Powered by yt-dlp</div><p>Files stay on your computer.<br>No account needed.</p><span id="version">v0.4.0</span></div>
     </aside>
     <main>
       <header class="topbar"><span>WORKSPACE <span class="slash">/</span> Downloads</span><span id="connection" class="connection"><span class="status-dot"></span> Connecting…</span></header>
       <div class="content">
-        <section class="intro" id="new"><div class="eyebrow">LESS BUFFERING. MORE KEEPING.</div><h1>Your favorites.<br><span>Ready whenever you are.</span></h1><p>Save a video for later, extract audio, save subtitles as SRT, or transcribe speech to text.</p></section>
+        <section class="intro" id="new"><div class="eyebrow">LESS BUFFERING. MORE KEEPING.</div><h1>Your favorites.<br><span>Ready whenever you are.</span></h1><p>Save a video for later, extract audio, save subtitles as SRT, transcribe speech to text, or put two clips together as a reaction video.</p></section>
         <section class="download-panel" aria-labelledby="panel-title">
           <div class="panel-heading"><div class="section-icon">↧</div><div><h2 id="panel-title">New download</h2><p>A link is all you need to get started.</p></div><span class="local-badge">LOCAL & PRIVATE</span></div>
           <form id="download-form">
             <label for="url" id="url-label">YouTube link</label>
             <div class="url-field"><span aria-hidden="true">↗</span><input id="url" name="url" type="text" inputmode="url" spellcheck="false" placeholder="Paste a video or playlist link…" required autocomplete="off"><button id="paste" type="button" class="paste-button">Paste</button></div>
-            <div class="option-grid"><fieldset><legend>Download as</legend><div class="segmented"><label><input type="radio" name="mode" value="video" checked><span>▹ &nbsp; Video</span></label><label><input type="radio" name="mode" value="audio"><span>♫ &nbsp; Audio · MP3</span></label><label><input type="radio" name="mode" value="subtitles"><span>Subtitles · SRT</span></label><label><input type="radio" name="mode" value="transcribe"><span>✎ &nbsp; Transcribe</span></label></div></fieldset><div><label for="quality">Video quality</label><select id="quality" name="quality"><option value="best">Best available</option><option value="2160">Up to 4K · 2160p</option><option value="1440">Up to 1440p</option><option value="1080">Up to Full HD · 1080p</option><option value="720">Up to HD · 720p</option><option value="480">Up to 480p</option><option value="360">Up to 360p</option></select></div></div>
+            <div class="option-grid"><fieldset><legend>Download as</legend><div class="segmented"><label><input type="radio" name="mode" value="video" checked><span>▹ &nbsp; Video</span></label><label><input type="radio" name="mode" value="audio"><span>♫ &nbsp; Audio · MP3</span></label><label><input type="radio" name="mode" value="subtitles"><span>Subtitles · SRT</span></label><label><input type="radio" name="mode" value="transcribe"><span>✎ &nbsp; Transcribe</span></label><label><input type="radio" name="mode" value="react"><span>◧ &nbsp; React</span></label></div></fieldset><div><label for="quality">Video quality</label><select id="quality" name="quality"><option value="best">Best available</option><option value="2160">Up to 4K · 2160p</option><option value="1440">Up to 1440p</option><option value="1080">Up to Full HD · 1080p</option><option value="720">Up to HD · 720p</option><option value="480">Up to 480p</option><option value="360">Up to 360p</option></select></div></div>
             <div id="subtitle-options" hidden><label for="language">Subtitle language</label><input id="language" value="en" placeholder="en, ja, uz, or all" aria-describedby="subtitle-help"><p id="subtitle-help">Saves available manual or automatic captions as timed SRT text without downloading the video. Use a language code, or all for every available language.</p></div>
             <div id="transcribe-options" hidden><div class="option-grid"><div><label for="speech-language">Spoken language</label><input id="speech-language" value="auto" placeholder="auto, en, ja, uz…" spellcheck="false" aria-describedby="transcribe-help"></div><div><label for="model">Accuracy</label><select id="model"><option value="base">Fast · lower accuracy</option><option value="small">Balanced · recommended</option><option value="large-v3-turbo">Most accurate · slower</option></select></div></div><p id="transcribe-help">Turns speech into timed SRT and plain TXT on this computer, even when a video has no captions. Paste a YouTube link, or the full path of a video or audio file (in File Explorer, Shift + right-click the file → Copy as path). The first use of each accuracy level downloads its speech model once.</p></div>
-            <label for="output">Save to folder</label><div class="folder-field"><span aria-hidden="true">▱</span><input id="output" name="output" required placeholder="Loading your destination…" spellcheck="false"></div>
+            <div id="react-options" hidden>
+              <a class="editor-cta" href="/editor">◧ &nbsp;Open the visual reaction editor: see both clips, drag and resize them, line them up on a timeline →</a>
+              <label for="react-url">Reaction clip · YouTube link or file on this computer</label>
+              <div class="url-field"><span aria-hidden="true">◧</span><input id="react-url" type="text" spellcheck="false" placeholder="Your reaction recording, e.g. C:\Videos\my-reaction.mp4" autocomplete="off"><button id="paste-react" type="button" class="paste-button">Paste</button></div>
+              <div class="react-grid">
+                <div><label for="layout">Layout</label><select id="layout"><option value="pip">Reaction in a corner</option><option value="side">Side by side · 16:9</option><option value="stack">Stacked · 9:16 Shorts</option></select></div>
+                <div><label for="position">Corner</label><select id="position"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></div>
+                <div><label for="size">Reaction size</label><select id="size"><option value="20">Small · 20%</option><option value="30">Medium · 30%</option><option value="40">Large · 40%</option><option value="50">Extra large · 50%</option></select></div>
+                <div><label for="react-audio">Sound</label><select id="react-audio"><option value="duck">Both · duck clip</option><option value="mix">Both · equal</option><option value="main">Main clip only</option><option value="reaction">Reaction only</option></select></div>
+                <div><label for="offset">Reaction starts at (s)</label><input id="offset" type="number" min="0" step="0.1" value="0"></div>
+              </div>
+              <p id="react-help">Combines the main clip (field above) and your reaction into one MP4 as long as the main clip. “Duck clip” lowers the main clip whenever you talk. Use “Reaction starts at” to line up your recording if you pressed record before the clip started playing, e.g. 2.5. YouTube links are fetched first, up to the video quality chosen above (Best = 1080p).</p>
+            </div>
+            <div class="out-grid"><div><label for="output">Save to folder</label><div class="folder-field"><span aria-hidden="true">▱</span><input id="output" name="output" required placeholder="Loading your destination…" spellcheck="false"></div></div>
+            <div><label for="category">Category</label><select id="category" class="cat-select-form"><option value="">No category</option></select></div></div>
             <div class="form-bottom"><label class="checkbox"><input id="playlist" name="playlist" type="checkbox"><span>Include the entire playlist</span></label><button id="download" class="primary" type="submit" disabled><span>↓</span> Start download</button></div>
             <div id="form-error" class="error-message" role="alert" hidden></div>
           </form>
         </section>
         <div class="helper-row"><span>◈ &nbsp; Original quality. Transcripts are made offline on your computer.</span><span>Download only content you have permission to save.</span></div>
         <section class="library" id="library" aria-labelledby="library-title"><div class="library-heading"><div><h2 id="library-title">Your downloads <span id="library-count">0</span></h2><p>Progress, completed files, and anything to pick up later.</p></div><span class="session-note">Saved on this computer</span></div>
+          <div id="cat-bar" class="cat-bar" role="tablist" aria-label="Filter downloads"></div>
           <div id="player" hidden>
             <strong id="track-title"></strong>
             <audio id="audio" controls preload="none" aria-labelledby="track-title"></audio>
+            <video id="video" controls preload="none" playsinline hidden aria-labelledby="track-title"></video>
             <span id="playback-status" role="status"></span>
           </div>
           <div id="jobs"><div class="empty"><span class="empty-icon">↓</span><h3>Your offline collection starts here</h3><p>Paste a YouTube link above. Your downloads will appear here.</p></div></div></section>

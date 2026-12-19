@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import subprocess
 import threading
 from urllib.parse import urlsplit
 import webbrowser
@@ -14,6 +15,10 @@ import webbrowser
 from . import __version__
 from .service import DownloadService, DATA_DIR
 from urllib.request import urlopen
+
+
+MEDIA_TYPES = {".mp3": "audio/mpeg", ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4",
+               ".webm": "video/webm", ".mkv": "video/webm", ".ogg": "video/ogg"}
 
 
 def byte_range(header, size):
@@ -48,7 +53,7 @@ def create_server(port=8765, data_dir=None):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
-            if self.path == "/" and status == 200:
+            if urlsplit(self.path).path in ("/", "/editor") and status == 200:
                 self.send_header("Set-Cookie", f"yt_audio={audio_token}; HttpOnly; SameSite=Strict; Path=/audio/")
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
             self.end_headers()
@@ -67,13 +72,14 @@ def create_server(port=8765, data_dir=None):
             cookie = cookies.get("yt_audio")
             if not cookie or cookie.value != audio_token:
                 return self.reply(403, {"error": "Reload the app to listen."})
+            preview = re.fullmatch(r"/audio/m/([0-9a-f]{16})", path)
             match = re.fullmatch(r"/audio/([a-zA-Z0-9_-]+)/([0-9]{1,10})", path)
-            if not match:
+            if not preview and not match:
                 return self.reply(404, {"error": "Track unavailable."})
             try:
-                track = service.audio_file(match[1], int(match[2])).open("rb")
+                track = (service.media_file(preview[1]) if preview else service.audio_file(match[1], int(match[2]))).open("rb")
             except (OSError, RuntimeError):
-                return self.reply(404, {"error": "Audio file unavailable."})
+                return self.reply(404, {"error": "Media file unavailable."})
             with track:
                 size = os.fstat(track.fileno()).st_size
                 requested = self.headers.get("Range")
@@ -86,7 +92,7 @@ def create_server(port=8765, data_dir=None):
                     self.end_headers()
                     return
                 self.send_response(206 if requested else 200)
-                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Type", MEDIA_TYPES.get(Path(track.name).suffix.lower(), "application/octet-stream"))
                 self.send_header("Accept-Ranges", "bytes")
                 self.send_header("Content-Length", str(stop - start))
                 self.send_header("Cache-Control", "private, no-store")
@@ -118,18 +124,25 @@ def create_server(port=8765, data_dir=None):
             path = urlsplit(self.path).path
             if path.startswith("/audio/"):
                 return self.serve_audio(path)
+            if path == "/api/media":
+                if self.headers.get("X-App-Token") != token:
+                    return self.reply(403, {"error": "Invalid session."})
+                return self.reply(200, {"items": service.list_media(), "output": service.settings["output"]})
             if path == "/api/state":
                 if self.headers.get("X-App-Token") != token:
                     return self.reply(403, {"error": "Invalid session."})
                 return self.reply(200, {**service.snapshot(), "version": __version__})
             names = {"/": ("index.html", "text/html; charset=utf-8"),
                      "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-                     "/style.css": ("style.css", "text/css; charset=utf-8")}
+                     "/style.css": ("style.css", "text/css; charset=utf-8"),
+                     "/editor": ("editor.html", "text/html; charset=utf-8"),
+                     "/editor.js": ("editor.js", "text/javascript; charset=utf-8"),
+                     "/editor.css": ("editor.css", "text/css; charset=utf-8")}
             if path not in names:
                 return self.reply(404, {"error": "Not found."})
             name, mime = names[path]
             body = (assets / name).read_bytes()
-            if path == "/":
+            if path in ("/", "/editor"):
                 body = body.replace(b"APP_SESSION_TOKEN", token.encode())
             self.reply(200, body, mime)
 
@@ -148,6 +161,18 @@ def create_server(port=8765, data_dir=None):
                     raise ValueError("Invalid request.")
                 if self.path == "/api/download":
                     return self.reply(200, {"id": service.start(data)})
+                if self.path == "/api/media/register":
+                    return self.reply(200, service.register_media(data.get("path", "")))
+                if self.path == "/api/media/pick":
+                    return self.reply(200, {"item": service.pick_file(str(data.get("title") or "Choose a video")[:80])})
+                if self.path == "/api/compose":
+                    return self.reply(200, {"id": service.start_compose(data)})
+                if self.path == "/api/category":
+                    service.set_category(data.get("id"), data.get("category", ""))
+                    return self.reply(200, {"ok": True})
+                if self.path == "/api/categories":
+                    service.edit_category(data.get("action"), data.get("name", ""), data.get("new_name", ""))
+                    return self.reply(200, {"ok": True, "categories": service.categories})
                 if self.path == "/api/cancel":
                     service.cancel(data.get("id"))
                 elif self.path == "/api/open-folder":
@@ -155,6 +180,8 @@ def create_server(port=8765, data_dir=None):
                 else:
                     return self.reply(404, {"error": "Not found."})
                 self.reply(200, {"ok": True})
+            except subprocess.TimeoutExpired:
+                self.reply(400, {"error": "The file picker timed out."})
             except (ValueError, OSError, TypeError) as error:
                 self.reply(400, {"error": str(error)})
 

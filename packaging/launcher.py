@@ -35,5 +35,8 @@ if __name__ == "__main__":
     elif len(sys.argv) > 1 and sys.argv[1] == "--transcribe":
         from downloader_ui.transcribe import main as transcribe
         sys.exit(transcribe(sys.argv[2:]))
+    elif len(sys.argv) > 1 and sys.argv[1] == "--react":
+        from downloader_ui.react import main as react
+        sys.exit(react(sys.argv[2:]))
     else:
         run_interface()

@@ -1,4 +1,6 @@
 """Download process lifecycle, independent of the HTTP interface."""
+import base64
+import hashlib
 import importlib.util
 import json
 import math
@@ -25,13 +27,17 @@ BUNDLED_BIN = ROOT / "bin"
 if BUNDLED_BIN.is_dir():  # Portable build ships ffmpeg and deno here; prefer them over system copies.
     os.environ["PATH"] = str(BUNDLED_BIN) + os.pathsep + os.environ.get("PATH", "")
 QUALITIES = {"best", "360", "480", "720", "1080", "1440", "2160"}
-MODES = {"video", "audio", "subtitles", "transcribe"}
+MODES = {"video", "audio", "subtitles", "transcribe", "react"}
 TRANSCRIBE_MODELS = {"base", "small", "large-v3-turbo"}
 MEDIA_EXTENSIONS = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma", ".webm",
                     ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".m4v", ".mpg", ".mpeg", ".ts", ".3gp"}
+VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".m4v", ".mpg", ".mpeg", ".ts", ".3gp"}
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"}
 DEFAULTS = {"output": str(DEFAULT_OUTPUT), "quality": "best", "mode": "video", "playlist": False, "language": "en",
-            "speech_language": "auto", "model": "small"}
+            "speech_language": "auto", "model": "small", "layout": "pip", "position": "br", "size": 30, "audio": "duck"}
+REACT_LAYOUTS = {"pip", "side", "stack"}
+REACT_POSITIONS = {"br", "bl", "tr", "tl"}
+REACT_AUDIO = {"duck", "mix", "main", "reaction"}
 LANGUAGE_CODE = r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*"
 
 
@@ -42,6 +48,22 @@ def js_runtime():
     return "node" if shutil.which("node") or not shutil.which("deno") else "deno"
 
 
+def is_youtube_link(url):
+    parts = urlsplit(url)
+    return (parts.scheme in {"http", "https"} and parts.netloc.lower() in YOUTUBE_HOSTS
+            and not any(c.isspace() or ord(c) < 32 for c in url))
+
+
+def local_media(url, what="a video or audio file"):
+    """Resolve a pasted file path (quotes from "Copy as path" allowed) or raise a friendly error."""
+    source = Path(url.strip().strip('"').strip("'")).expanduser()
+    if not source.is_file():
+        raise ValueError(f"Enter a YouTube link, or the full path of {what} on this computer.")
+    if source.suffix.lower() not in MEDIA_EXTENSIONS:
+        raise ValueError("That file type isn't supported. Use a common video or audio file, such as MP4, MKV, MP3, or WAV.")
+    return str(source.resolve())
+
+
 def validate_request(data):
     if not isinstance(data, dict):
         raise ValueError("Invalid download request.")
@@ -49,19 +71,29 @@ def validate_request(data):
     result = {**DEFAULTS, **{k: data[k] for k in DEFAULTS if k in data}, "url": url}
     if result["quality"] not in QUALITIES or result["mode"] not in MODES:
         raise ValueError("Choose an available format and quality.")
-    parts = urlsplit(url)
-    is_link = (parts.scheme in {"http", "https"} and parts.netloc.lower() in YOUTUBE_HOSTS
-               and not any(c.isspace() or ord(c) < 32 for c in url))
-    if result["mode"] == "transcribe" and not is_link and not parts.scheme.startswith("http"):
-        source = Path(url.strip('"').strip("'")).expanduser()
-        if not source.is_file():
-            raise ValueError("Enter a YouTube link, or the full path of a video or audio file on this computer.")
-        if source.suffix.lower() not in MEDIA_EXTENSIONS:
-            raise ValueError("That file type isn't supported. Use a common video or audio file, such as MP4, MKV, MP3, or WAV.")
-        result["url"] = str(source.resolve())
+    is_link = is_youtube_link(url)
+    if result["mode"] == "react":
+        reaction = str(data.get("react_url", "")).strip()
+        if not url:
+            raise ValueError("Enter the main clip: a YouTube link or a video file on this computer.")
+        if not reaction:
+            raise ValueError("Enter the reaction clip: a YouTube link or a video file on this computer.")
+        result["url"] = url if is_link else local_media(url, "the main video file")
+        result["react_url"] = reaction if is_youtube_link(reaction) else local_media(reaction, "the reaction video file")
+        result["playlist"] = False
+        try:
+            result["offset"] = round(min(36000.0, max(0.0, float(data.get("offset") or 0))), 2)
+        except (TypeError, ValueError):
+            raise ValueError("Enter when the reaction starts, in seconds (for example 0 or 2.5).")
+    elif result["mode"] == "transcribe" and not is_link and not urlsplit(url).scheme.startswith("http"):
+        result["url"] = local_media(url)
         result["playlist"] = False
     elif not is_link:
         raise ValueError("Enter a valid YouTube video or playlist link.")
+    if result["layout"] not in REACT_LAYOUTS or result["position"] not in REACT_POSITIONS or result["audio"] not in REACT_AUDIO:
+        raise ValueError("Choose a reaction layout, corner and sound option.")
+    if not isinstance(result["size"], (int, float)) or isinstance(result["size"], bool) or not 15 <= result["size"] <= 60:
+        raise ValueError("Choose a reaction size between 15% and 60%.")
     if not isinstance(result["language"], str) or not re.fullmatch(LANGUAGE_CODE + "|all", result["language"]):
         raise ValueError("Enter a subtitle language code, such as en, ja, uz, or all.")
     if not isinstance(result["speech_language"], str) or not re.fullmatch(LANGUAGE_CODE + "|auto", result["speech_language"]):
@@ -78,8 +110,21 @@ def validate_request(data):
     return result
 
 
+def settings_only(settings):
+    """Validate remembered options without needing a real source (React needs two clips to validate)."""
+    mode = settings.get("mode", "video")
+    if mode not in MODES:
+        raise ValueError("Unknown mode.")
+    checked = validate_request({**settings, "url": "https://youtu.be/settings", "mode": "video"})
+    return {**{k: checked[k] for k in DEFAULTS}, "mode": mode}
+
+
 def is_local_file(request):
     return request["mode"] == "transcribe" and not request["url"].startswith(("http://", "https://"))
+
+
+def is_local(url):
+    return not url.startswith(("http://", "https://"))
 
 
 def build_command(request, output=None):
@@ -95,6 +140,9 @@ def build_command(request, output=None):
                "--paths", output or request["output"], "--output", "%(title).180B [%(id)s].%(ext)s"]
     if request["mode"] == "transcribe":
         command += ["--format", "ba/b"]
+    elif request["mode"] == "react":  # Source clip for the compositor: keep it to 1080p unless asked otherwise.
+        height = "1080" if request["quality"] == "best" else request["quality"]
+        command += ["--format", f"bv*[height<={height}]+ba/b[height<={height}]/b", "--merge-output-format", "mkv"]
     elif request["mode"] == "subtitles":
         command += ["--skip-download", "--write-subs", "--write-auto-subs",
                     "--sub-langs", "all,-live_chat" if request["language"] == "all" else request["language"],
@@ -113,6 +161,79 @@ def transcribe_command(request, source):
     engine = [sys.executable, "--transcribe"] if FROZEN else [sys.executable, "-m", "downloader_ui.transcribe"]
     return [*engine, "--input", str(source), "--output", request["output"], "--language", request["speech_language"],
             "--model", request["model"], "--models-dir", str(DATA_DIR / "models")]
+
+
+def react_command(request, main, reaction):
+    engine = [sys.executable, "--react"] if FROZEN else [sys.executable, "-m", "downloader_ui.react"]
+    return [*engine, "--main", str(main), "--reaction", str(reaction), "--output", request["output"],
+            "--layout", request["layout"], "--position", request["position"], "--size", str(request["size"]),
+            "--offset", str(request.get("offset", 0)), "--audio", request["audio"]]
+
+
+def compose_command(spec_path):
+    engine = [sys.executable, "--react"] if FROZEN else [sys.executable, "-m", "downloader_ui.react"]
+    return [*engine, "--spec", str(spec_path)]
+
+
+def _number(data, key, low, high, default=None):
+    value = data.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
+        raise ValueError(f"Invalid editor value: {key}.")
+    return float(value)
+
+
+def validate_compose(data, resolve):
+    """Check a layout sent by the reaction editor. `resolve` maps a media id or path to a real file path."""
+    canvas = data.get("canvas") or {}
+    W, H = _number(canvas, "w", 64, 4096), _number(canvas, "h", 64, 4096)
+    spec = {"canvas": {"w": W, "h": H}, "layers": {}}
+    for key, what in (("target", "target clip"), ("influencer", "influencer clip")):
+        path = resolve(str(data.get(key) or ""))
+        if not path:
+            raise ValueError(f"Choose the {what} first.")
+        spec[key] = path
+        layer = (data.get("layers") or {}).get(key) or {}
+        spec["layers"][key] = {"x": _number(layer, "x", -4 * W, 4 * W), "y": _number(layer, "y", -4 * H, 4 * H),
+                               "w": _number(layer, "w", 8, 8 * W), "h": _number(layer, "h", 8, 8 * H),
+                               "fit": "contain" if layer.get("fit") == "contain" else "cover",
+                               "px": _number(layer, "px", 0, 1, 0.5), "py": _number(layer, "py", 0, 1, 0.5),
+                               "border": int(_number(layer, "border", 0, 40, 0))}
+    order = data.get("order") or ["target", "influencer"]
+    if sorted(order) != ["influencer", "target"]:
+        raise ValueError("Invalid layer order.")
+    spec["order"] = list(order)
+    spec["offset"] = _number(data, "offset", -36000, 36000, 0)
+    spec["trim_start"] = _number(data, "trim_start", 0, 360000, 0)
+    trim_end = data.get("trim_end")
+    spec["trim_end"] = None if trim_end in (None, 0) else _number(data, "trim_end", 0, 360000)
+    spec["vol_target"] = _number(data, "vol_target", 0, 2, 1)
+    spec["vol_influencer"] = _number(data, "vol_influencer", 0, 2, 1)
+    spec["duck"] = bool(data.get("duck", True))
+    output = data.get("output")
+    if not isinstance(output, str) or not output.strip():
+        raise ValueError("Enter a destination folder.")
+    spec["output"] = str(Path(output).expanduser().resolve())
+    return spec
+
+
+def clean_category(name):
+    """User category label: trimmed, single line, at most 40 characters ('' = no category)."""
+    if not isinstance(name, str):
+        raise ValueError("Invalid category.")
+    return " ".join(name.split())[:40]
+
+
+PICK_SCRIPT = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$dialog = New-Object System.Windows.Forms.OpenFileDialog
+$dialog.Title = 'TITLE'
+$dialog.Filter = 'Video files|*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.wmv;*.mpg;*.mpeg;*.ts|All files|*.*'
+$dialog.InitialDirectory = 'FOLDER'
+if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileName }
+"""
 
 
 def finite_number(value):
@@ -136,10 +257,15 @@ class DownloadService:
         self.process = None
         self.stopping = False
         self.settings = dict(DEFAULTS)
+        self.media = {}  # id -> file path the editor may preview
+        try:
+            saved_categories = json.loads((self.data_dir / "categories.json").read_text(encoding="utf-8"))
+            self.categories = [clean_category(c) for c in saved_categories if clean_category(c)]
+        except (OSError, ValueError, TypeError):
+            self.categories = []
         try:
             saved = json.loads((self.data_dir / "settings.json").read_text(encoding="utf-8"))
-            checked = validate_request({**saved, "url": "https://youtu.be/settings"})
-            self.settings = {k: checked[k] for k in DEFAULTS}
+            self.settings = settings_only(saved)
         except (OSError, ValueError, TypeError):
             pass
         try:
@@ -159,9 +285,9 @@ class DownloadService:
         temporary.replace(self.data_dir / name)
 
     def save_settings(self, settings):
-        checked = validate_request({**settings, "url": "https://youtu.be/settings"})
+        checked = settings_only(settings)
         with self.lock:
-            self.settings = {k: checked[k] for k in DEFAULTS}
+            self.settings = checked
             self._write("settings.json", self.settings)
 
     def health(self):
@@ -172,9 +298,51 @@ class DownloadService:
 
     def snapshot(self):
         with self.lock:
-            return {"jobs": json.loads(json.dumps(self.jobs)), "settings": dict(self.settings), "health": self.health()}
+            return {"jobs": json.loads(json.dumps(self.jobs)), "settings": dict(self.settings), "health": self.health(),
+                    "categories": list(self.categories)}
+
+    # ---- Categories (labels for organizing the downloads list; files are not moved) -------------
+    def _save_categories(self):
+        self._write("categories.json", self.categories)
+        self._write("history.json", self.jobs)
+
+    def _remember_category(self, name):
+        if name and name.lower() not in {c.lower() for c in self.categories}:
+            self.categories.append(name)
+            self.categories.sort(key=str.lower)
+        return next((c for c in self.categories if c.lower() == name.lower()), name) if name else ""
+
+    def set_category(self, job_id, name):
+        name = clean_category(name)
+        with self.lock:
+            job = next((j for j in self.jobs if j["id"] == job_id), None)
+            if not job:
+                raise ValueError("Item not found.")
+            job["category"] = self._remember_category(name)
+            self._save_categories()
+
+    def edit_category(self, action, name, new_name=""):
+        name, new_name = clean_category(name), clean_category(new_name)
+        with self.lock:
+            if action == "add":
+                if not name:
+                    raise ValueError("Enter a category name.")
+                self._remember_category(name)
+            elif action in {"rename", "delete"}:
+                if name not in self.categories:
+                    raise ValueError("Category not found.")
+                self.categories.remove(name)
+                replacement = self._remember_category(new_name) if action == "rename" and new_name else ""
+                for job in self.jobs:
+                    if job.get("category") == name:
+                        job["category"] = replacement
+            else:
+                raise ValueError("Unknown category action.")
+            self._save_categories()
 
     def start(self, data):
+        if isinstance(data, dict) and data.get("mode") == "compose":
+            return self.start_compose(data)
         request = validate_request(data)
         health = self.health()
         if not health["engine"]:
@@ -190,15 +358,113 @@ class DownloadService:
                 raise ValueError("A download is already running. Wait for it to finish or cancel it.")
             Path(request["output"]).mkdir(parents=True, exist_ok=True)
             self.save_settings(request)
-            title = Path(request["url"]).stem if is_local_file(request) else "Connecting to YouTube…"
+            title = (Path(request["url"]).stem if is_local_file(request)
+                     else "Reaction video" if request["mode"] == "react" else "Connecting to YouTube…")
             job = {"id": uuid.uuid4().hex, "request": request, "title": title,
+                   "category": self._remember_category(clean_category(data.get("category") or "")),
                    "state": "running", "stage": "Preparing download", "progress": None,
                    "speed": None, "eta": None, "files": [], "logs": [], "created": time.time(), "message": ""}
             self.jobs.insert(0, job)
             self.jobs = self.jobs[:50]
             self._write("history.json", self.jobs)
+            self._write("categories.json", self.categories)
             threading.Thread(target=self._run, args=(job,), daemon=True).start()
             return job["id"]
+
+    # ---- Reaction editor -------------------------------------------------------------------------
+    def register_media(self, path):
+        source = Path(str(path).strip().strip('"').strip("'")).expanduser()
+        if not source.is_file():
+            raise ValueError("That file doesn't exist. Check the path.")
+        if source.suffix.lower() not in VIDEO_EXTENSIONS:
+            raise ValueError("Choose a video file, such as MP4, MKV, WebM or MOV.")
+        source = source.resolve()
+        media_id = hashlib.sha1(str(source).lower().encode("utf-8")).hexdigest()[:16]
+        with self.lock:
+            self.media[media_id] = str(source)
+        stat = source.stat()
+        return {"id": media_id, "name": source.name, "path": str(source), "size": stat.st_size, "modified": stat.st_mtime}
+
+    def resolve_media(self, value):
+        with self.lock:
+            if value in self.media:
+                return self.media[value]
+        try:
+            return self.register_media(value)["path"] if value else None
+        except ValueError:
+            return None
+
+    def media_file(self, media_id):
+        with self.lock:
+            path = self.media.get(media_id)
+        if not path or not Path(path).is_file():
+            raise FileNotFoundError
+        return Path(path)
+
+    def list_media(self):
+        """Videos in the destination folder plus finished downloads, newest first."""
+        with self.lock:
+            folder = Path(self.settings["output"])
+            candidates = [Path(f) for job in self.jobs if job.get("state") == "completed" for f in job.get("files", [])]
+        try:
+            candidates += [p for p in folder.iterdir() if p.is_file()]
+        except OSError:
+            pass
+        seen, items = set(), []
+        for path in candidates:
+            key = str(path).lower()
+            if key in seen or path.suffix.lower() not in VIDEO_EXTENSIONS or ".part" in path.name or not path.is_file():
+                continue
+            seen.add(key)
+            items.append(self.register_media(path))
+        return sorted(items, key=lambda item: item["modified"], reverse=True)[:200]
+
+    def pick_file(self, title="Choose a video"):
+        """Native Windows open-file dialog (the browser can't give the app a real file path)."""
+        if os.name != "nt":
+            raise ValueError("The file picker is only available on Windows. Paste the file path instead.")
+        with self.lock:
+            folder = self.settings["output"]
+        script = PICK_SCRIPT.replace("TITLE", title.replace("'", "")).replace("FOLDER", folder.replace("'", "''"))
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode()
+        result = subprocess.run(["powershell", "-NoProfile", "-STA", "-EncodedCommand", encoded], capture_output=True,
+                                timeout=900, creationflags=subprocess.CREATE_NO_WINDOW)
+        chosen = result.stdout.decode("utf-8", errors="replace").strip().splitlines()
+        return self.register_media(chosen[-1]) if chosen else None
+
+    def start_compose(self, data):
+        spec = validate_compose(data, self.resolve_media)
+        if not self.health()["ffmpeg"]:
+            raise ValueError("FFmpeg is unavailable. Install it on PATH (or re-download YTDownloader), then restart.")
+        with self.lock:
+            if self.stopping:
+                raise ValueError("The app is shutting down.")
+            if any(j["state"] in {"running", "cancelling"} for j in self.jobs):
+                raise ValueError("Another job is running. Wait for it to finish or cancel it.")
+            Path(spec["output"]).mkdir(parents=True, exist_ok=True)
+            request = {"mode": "compose", "url": spec["target"], "output": spec["output"], "playlist": False, **spec}
+            job = {"id": uuid.uuid4().hex, "request": request, "title": f"Reaction · {Path(spec['target']).stem}",
+                   "category": self._remember_category(clean_category(data.get("category") or "")),
+                   "state": "running", "stage": "Preparing render", "progress": None,
+                   "speed": None, "eta": None, "files": [], "logs": [], "created": time.time(), "message": ""}
+            self.jobs.insert(0, job)
+            self.jobs = self.jobs[:50]
+            self._write("history.json", self.jobs)
+            self._write("categories.json", self.categories)
+            threading.Thread(target=self._run, args=(job,), daemon=True).start()
+            return job["id"]
+
+    def _compose(self, job):
+        folder = self.data_dir / "compose"
+        folder.mkdir(parents=True, exist_ok=True)
+        spec_path = folder / f"{job['id']}.json"
+        keys = ("canvas", "layers", "order", "offset", "trim_start", "trim_end", "vol_target", "vol_influencer",
+                "duck", "output", "target", "influencer")
+        spec_path.write_text(json.dumps({k: job["request"][k] for k in keys}, ensure_ascii=False), encoding="utf-8")
+        try:
+            return self._execute(job, compose_command(spec_path))
+        finally:
+            spec_path.unlink(missing_ok=True)
 
     def consume(self, job, line):
         with self.lock:
@@ -211,9 +477,9 @@ class DownloadService:
                     job["speed"] = finite_number(progress.get("speed"))
                     job["eta"] = finite_number(progress.get("eta"))
                     info = progress.get("info_dict") or {}
-                    if info.get("title"):
+                    if info.get("title") and job.get("request", {}).get("mode") != "react":
                         job["title"] = str(info["title"])
-                    job["stage"] = "Downloading media"
+                    job["stage"] = job.get("download_stage") or "Downloading media"
                     return
                 if line.startswith("UI_TSTAGE:"):
                     job["stage"] = str(json.loads(line[len("UI_TSTAGE:"):]))[:120]
@@ -244,7 +510,8 @@ class DownloadService:
                     path = Path(json.loads(line[len("UI_FILE:"):])).resolve()
                     if path.is_file() and str(path) not in job["files"]:
                         job["files"].append(str(path))
-                        job["title"] = path.stem
+                        if job.get("request", {}).get("mode") != "react":
+                            job["title"] = path.stem
                     return
             except (ValueError, TypeError, OSError, KeyError):
                 pass
@@ -291,20 +558,51 @@ class DownloadService:
         finally:
             shutil.rmtree(temporary, ignore_errors=True)  # Fetched audio is only an intermediate step.
 
+    def _react(self, job):
+        """Fetch any YouTube sources into a temporary folder, then combine the two clips."""
+        request = job["request"]
+        temporary = Path(request["output"]) / f".ytdownloader-react-{job['id'][:8]}"
+        sources = []
+        try:
+            for key, name in (("url", "main clip"), ("react_url", "reaction clip")):
+                url = request[key]
+                if is_local(url):
+                    sources.append(url)
+                    continue
+                with self.lock:
+                    job["download_stage"] = f"Downloading {name}"
+                    job["stage"], job["progress"] = job["download_stage"], None
+                    job["files"] = []
+                code = self._execute(job, build_command({**request, "url": url}, str(temporary / key)))
+                with self.lock:
+                    fetched, job["files"] = job["files"], []
+                if code != 0 or not fetched:
+                    return code if code != 0 else 1
+                sources.append(fetched[0])
+            with self.lock:
+                job["title"] = f"Reaction · {Path(sources[0]).stem}"
+                job.pop("download_stage", None)
+            return self._execute(job, react_command(request, *sources))
+        finally:
+            shutil.rmtree(temporary, ignore_errors=True)  # Downloaded sources are only an intermediate step.
+
     def _run(self, job):
         try:
             with self.lock:
                 if job["state"] == "cancelling":  # Cancelled before anything was launched.
                     job["state"] = "cancelled"
                     return
-            code = self._transcribe(job) if job["request"]["mode"] == "transcribe" else self._execute(job, build_command(job["request"]))
+            mode = job["request"]["mode"]
+            code = (self._transcribe(job) if mode == "transcribe" else self._react(job) if mode == "react"
+                    else self._compose(job) if mode == "compose" else self._execute(job, build_command(job["request"])))
             with self.lock:
                 if job["state"] == "cancelling":
                     job.update(state="cancelled", stage="Cancelled",
-                               message="Partial files are preserved. Retry to resume." if job["request"]["mode"] != "transcribe"
-                               else "Transcription cancelled. Retry to start again.")
+                               message="Partial files are preserved. Retry to resume." if job["request"]["mode"] not in {"transcribe", "react", "compose"}
+                               else "Cancelled. Retry to start again.")
                 elif code == 0 and job["files"]:
-                    job.update(state="completed", stage="Complete", progress=100, message="Your files are ready.")
+                    job.update(state="completed", stage="Complete", progress=100,
+                               message="Your reaction video is ready." if job["request"]["mode"] in {"react", "compose"} else "Your files are ready.")
                 elif code == 0 and job["request"]["mode"] == "subtitles":
                     job.update(state="unavailable", stage="Subtitles unavailable",
                                message="No SRT subtitles were delivered for the selected language. Try another language or video.")
@@ -335,13 +633,16 @@ class DownloadService:
                     process.terminate()
 
     def audio_file(self, job_id, index):
+        """A playable result file: MP3 for audio downloads, MP4 for reaction videos."""
+        allowed = {"audio": ".mp3", "react": ".mp4", "compose": ".mp4"}
         with self.lock:
             job = next((j for j in self.jobs if j["id"] == job_id), None)
-            if not job or job["request"]["mode"] != "audio" or not 0 <= index < len(job["files"]):
+            if not job or job["request"]["mode"] not in allowed or not 0 <= index < len(job["files"]):
                 raise FileNotFoundError
             path = Path(job["files"][index]).resolve()
             folder = Path(job["request"]["output"]).resolve()
-        if path.suffix.lower() != ".mp3" or not path.is_relative_to(folder) or not path.is_file():
+            suffix = allowed[job["request"]["mode"]]
+        if path.suffix.lower() != suffix or not path.is_relative_to(folder) or not path.is_file():
             raise FileNotFoundError
         return path
 
