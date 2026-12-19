@@ -41,7 +41,11 @@ const total = () => Math.max(0, ...KINDS.flatMap((k) => S.clips[k].map(endOf)));
 const clipAt = (k, t) => S.clips[k].find((c) => t >= c.start - 1e-6 && t < endOf(c) - 1e-6) || null;
 const selected = () => S.selClip && S.clips[S.selClip.k].find((c) => c.id === S.selClip.id) || null;
 function sortClips(k) { S.clips[k].sort((a, b) => a.start - b.start); }
-function newClip(k, c) { const n = {id: S.nextId++, in: c.in, out: c.out, start: c.start}; S.clips[k].push(n); sortClips(k); return n; }
+function newClip(k, c) { const n = {id: S.nextId++, in: c.in, out: c.out, start: c.start, rev: !!c.rev}; S.clips[k].push(n); sortClips(k); return n; }
+// source time shown at timeline time t (a reversed clip runs from its out point back to its in point)
+const srcOf = (c, t) => c.rev ? c.out - (t - c.start) : c.in + (t - c.start);
+// the part of clip c that covers timeline [a, b], as a new clip description
+function sub(c, a, b) { return c.rev ? {in: c.out - (b - c.start), out: c.out - (a - c.start), start: a, rev: true} : {in: c.in + (a - c.start), out: c.in + (b - c.start), start: a, rev: false}; }
 
 // ---------------- layout presets ----------------
 function aspect(kind) { const s = S.src[kind]; return s?.vw && s?.vh ? s.vw / s.vh : 16 / 9; }
@@ -293,13 +297,18 @@ $('#lib-refresh').onclick = refreshLib;
 const tv = video.target, iv = video.influencer;
 let playingNow = false, lastTick = 0;
 const lastClip = {target: null, influencer: null};
-function srcTime(k, t) { const c = clipAt(k, t); return c ? {c, t: c.in + (t - c.start)} : null; }
+function srcTime(k, t) { const c = clipAt(k, t); return c ? {c, t: srcOf(c, t)} : null; }
 function follow(k, hard) {
   const v = video[k], s = S.src[k] ? srcTime(k, S.time) : null;
   layerEl[k].classList.toggle('hidden-now', !!S.src[k] && !s);
   if (!S.src[k] || !s) { if (!v.paused) v.pause(); lastClip[k] = null; return; }
   const want = Math.min(s.t, Math.max(0, durOf(k) - 0.03)), held = s.t >= durOf(k) - 0.03;
   const jumped = lastClip[k] !== s.c.id; lastClip[k] = s.c.id;
+  if (s.c.rev) {   // browsers can't play backwards: show it frame by frame, silently
+    if (!v.paused) v.pause();
+    if (!v.seeking && (hard || jumped || Math.abs(v.currentTime - want) > 1 / 50)) v.currentTime = want;
+    return;
+  }
   if (playingNow && !held) {
     if (v.paused) { v.currentTime = want; v.play().catch(() => {}); }
     else if (jumped || Math.abs(v.currentTime - want) > 0.25) v.currentTime = want;
@@ -353,8 +362,8 @@ function split(kinds) {
     const c = clipAt(k, S.time);
     if (!c || S.time - c.start < 0.02 || endOf(c) - S.time < 0.02) continue;
     if (!did) pushUndo(); did = true;
-    const cutAt = c.in + (S.time - c.start), right = newClip(k, {in: cutAt, out: c.out, start: S.time});
-    c.out = cutAt; S.selClip = {k, id: right.id};
+    const left = sub(c, c.start, S.time), right = newClip(k, sub(c, S.time, endOf(c)));
+    c.in = left.in; c.out = left.out; S.selClip = {k, id: right.id};
   }
   if (did) { status('Split at ' + fmtT2(S.time)); changed(); } else status('Put the playhead over a clip to split it.', true);
 }
@@ -365,8 +374,8 @@ function removeRange(k, a, b, shift) {   // remove [a,b) of timeline from track 
     if (e <= a + 1e-6) out.push(c);
     else if (c.start >= b - 1e-6) out.push(shift ? {...c, start: c.start - (b - a)} : c);
     else {
-      if (c.start < a - 0.02) out.push({...c, out: c.in + (a - c.start)});
-      if (e > b + 0.02) out.push({id: S.nextId++, in: c.in + (b - c.start), out: c.out, start: shift ? a : b});
+      if (c.start < a - 0.02) out.push({...sub(c, c.start, a), id: c.id});
+      if (e > b + 0.02) { const r = sub(c, b, e); out.push({...r, id: S.nextId++, start: shift ? a : b}); }
     }
   }
   S.clips[k] = out; sortClips(k);
@@ -379,20 +388,28 @@ function deleteSel(ripple) {
   else S.clips[k] = S.clips[k].filter((x) => x.id !== c.id);
   S.selClip = null; status(ripple ? 'Removed that stretch from both tracks and closed the gap' : 'Deleted (gap left)'); changed();
 }
-function copySel() { const c = selected(); if (!c) { status('Click a clip on the timeline first.', true); return false; } clipboard = {k: S.selClip.k, in: c.in, out: c.out}; status('Copied'); return true; }
+function copySel() { const c = selected(); if (!c) { status('Click a clip on the timeline first.', true); return false; } clipboard = {k: S.selClip.k, in: c.in, out: c.out, rev: !!c.rev}; status('Copied'); return true; }
 function placeClip(k, c) { removeRange(k, c.start, c.start + (c.out - c.in), false); const n = newClip(k, c); S.selClip = {k, id: n.id}; return n; }
 function paste() {
   if (!clipboard) { status('Copy or cut a clip first.', true); return; }
   if (!S.src[clipboard.k] || !editable(clipboard.k)) return;
-  pushUndo(); placeClip(clipboard.k, {in: clipboard.in, out: clipboard.out, start: S.time});
+  pushUndo(); placeClip(clipboard.k, {in: clipboard.in, out: clipboard.out, start: S.time, rev: clipboard.rev});
   status(`Pasted on the ${clipboard.k} track at ${fmtT2(S.time)}`); changed();
 }
 function duplicate() {
   const c = selected(); if (!c) { status('Click a clip on the timeline first.', true); return; }
   const k = S.selClip.k; if (!editable(k)) return;
-  pushUndo(); const n = placeClip(k, {in: c.in, out: c.out, start: endOf(c)}); seek(n.start); status('Duplicated'); changed();
+  pushUndo(); const n = placeClip(k, {in: c.in, out: c.out, start: endOf(c), rev: c.rev}); seek(n.start); status('Duplicated'); changed();
 }
 function cutSel() { if (copySel()) deleteSel(false); }
+function reverseSel() {
+  const c = selected(); if (!c) { status('Click a clip on the timeline first.', true); return; }
+  if (!editable(S.selClip.k)) return;
+  pushUndo(); c.rev = !c.rev;
+  status(c.rev ? `Reversed. The preview shows it without sound${len(c) > 60 ? '. Long reversed clips need a lot of memory to render' : ''}.` : 'Playing forwards again');
+  changed();
+}
+$('#t-rev').onclick = reverseSel;
 $('#t-split').onclick = (e) => split(e.shiftKey ? KINDS : [S.selClip?.k || S.sel]);
 $('#t-cut').onclick = cutSel; $('#t-copy').onclick = copySel; $('#t-paste').onclick = paste; $('#t-dup').onclick = duplicate;
 $('#t-del').onclick = () => deleteSel(false); $('#t-ripple').onclick = () => deleteSel(true);
@@ -406,8 +423,8 @@ function fixOverlap(k, c) {   // keep a moved/extended clip from covering its ne
 $('#cf-m').onclick = () => { const c = selected(); if (c) moveSel(c.start - 1 / fps()); };
 $('#cf-p').onclick = () => { const c = selected(); if (c) moveSel(c.start + 1 / fps()); };
 $('#cf-here').onclick = () => moveSel(S.time);
-$('#cf-trimin').onclick = () => { const c = selected(); if (!c || !editable(S.selClip.k)) return; if (S.time <= c.start || S.time >= endOf(c) - 0.04) { status('Put the playhead inside the selected clip.', true); return; } pushUndo(); c.in += S.time - c.start; c.start = S.time; changed(); };
-$('#cf-trimout').onclick = () => { const c = selected(); if (!c || !editable(S.selClip.k)) return; if (S.time <= c.start + 0.04) { status('Put the playhead after the clip\u2019s start.', true); return; } pushUndo(); c.out = c.in + (S.time - c.start); fixOverlap(S.selClip.k, c); changed(); };
+$('#cf-trimin').onclick = () => { const c = selected(); if (!c || !editable(S.selClip.k)) return; if (S.time <= c.start || S.time >= endOf(c) - 0.04) { status('Put the playhead inside the selected clip.', true); return; } pushUndo(); Object.assign(c, sub(c, S.time, endOf(c))); changed(); };
+$('#cf-trimout').onclick = () => { const c = selected(); if (!c || !editable(S.selClip.k)) return; if (S.time <= c.start + 0.04) { status('Put the playhead after the clip\u2019s start.', true); return; } pushUndo(); Object.assign(c, sub(c, c.start, S.time)); fixOverlap(S.selClip.k, c); changed(); };
 function fieldSet(id, fn) { $(id).addEventListener('change', () => { const c = selected(), v = Number($(id).value); if (!c || !isFinite(v) || !editable(S.selClip.k)) { syncFields(); return; } pushUndo(); fn(c, v); fixOverlap(S.selClip.k, c); changed(); }); }
 fieldSet('#cf-start', (c, v) => { c.start = Math.max(0, v); });
 fieldSet('#cf-in', (c, v) => { c.in = clamp(v, 0, c.out - 0.05); });
@@ -415,7 +432,8 @@ fieldSet('#cf-out', (c, v) => { c.out = Math.max(c.in + 0.05, v); });
 function syncFields() {
   const c = selected(), on = !!c;
   $$('#clip-fields input, #clip-fields button').forEach((el) => { el.disabled = !on; });
-  ['#t-cut', '#t-copy', '#t-dup', '#t-del', '#t-ripple'].forEach((id) => { $(id).disabled = !on; });
+  ['#t-cut', '#t-copy', '#t-dup', '#t-del', '#t-ripple', '#t-rev'].forEach((id) => { $(id).disabled = !on; });
+  $('#t-rev').classList.toggle('on', !!c?.rev);
   $('#t-paste').disabled = !clipboard; $('#t-undo').disabled = !undo.length; $('#t-redo').disabled = !redo.length;
   const name = $('#cf-name');
   if (!c) { name.textContent = 'No clip selected'; name.className = 'lab'; ['#cf-start', '#cf-in', '#cf-out'].forEach((id) => { $(id).value = ''; }); $('#cf-len').textContent = ''; return; }
@@ -423,7 +441,7 @@ function syncFields() {
   const put = (id, v) => { if (document.activeElement !== $(id)) $(id).value = (+v).toFixed(2); };
   put('#cf-start', c.start); put('#cf-in', c.in); put('#cf-out', c.out);
   const hold = Math.max(0, c.out - durOf(k));
-  $('#cf-len').textContent = `length ${fmtT2(len(c))}${hold > 0.01 ? ` · holds last frame ${hold.toFixed(2)} s` : ''}`;
+  $('#cf-len').textContent = `length ${fmtT2(len(c))}${c.rev ? ' · ◀ reversed' : ''}${hold > 0.01 ? ` · holds last frame ${hold.toFixed(2)} s` : ''}`;
 }
 // track buttons
 $$('.track .tb').forEach((b) => b.onclick = () => { const k = b.closest('.track').dataset.k; S.tracks[k][b.dataset.t] = !S.tracks[k][b.dataset.t]; render(); save(); });
@@ -440,7 +458,7 @@ document.addEventListener('keydown', (e) => {
   const move = (fn) => () => { if (!S.tracks[S.sel].lock) { fn(); S.edited = true; } };
   const keys = {ArrowLeft: move(() => L.x -= n), ArrowRight: move(() => L.x += n), ArrowUp: move(() => L.y -= n), ArrowDown: move(() => L.y += n),
     ' ': togglePlay, k: togglePlay, j: () => seek(S.time - 1), l: () => seek(S.time + 1),
-    s: () => split(e.shiftKey ? KINDS : [S.selClip?.k || S.sel]), Delete: () => deleteSel(e.shiftKey), Backspace: () => deleteSel(e.shiftKey),
+    s: () => split(e.shiftKey ? KINDS : [S.selClip?.k || S.sel]), r: reverseSel, Delete: () => deleteSel(e.shiftKey), Backspace: () => deleteSel(e.shiftKey),
     ',': () => $('#cf-m').click(), '.': () => $('#cf-p').click(), '[': () => $('#cf-trimin').click(), ']': () => $('#cf-trimout').click(),
     Home: () => seek(0), End: () => seek(total()), Escape: () => { S.selClip = null; },
     m: () => { S.tracks[S.sel].mute = !S.tracks[S.sel].mute; }, h: () => { S.tracks[S.sel].hide = !S.tracks[S.sel].hide; },
@@ -509,11 +527,11 @@ function drawClips(k) {
     const x0 = xOf(c.start), x1 = xOf(endOf(c));
     if (x1 < -20 || x0 > W + 20) continue;
     const el = document.createElement('div');
-    el.className = `clip ${k === 'target' ? 't' : 'i'}${S.selClip?.id === c.id && S.selClip.k === k ? ' sel' : ''}`;
+    el.className = `clip ${k === 'target' ? 't' : 'i'}${S.selClip?.id === c.id && S.selClip.k === k ? ' sel' : ''}${c.rev ? ' rev' : ''}`;
     el.dataset.id = c.id; el.style.left = x0 + 'px'; el.style.width = Math.max(3, x1 - x0) + 'px';
     const hold = Math.max(0, c.out - d);
-    if (hold > 0.01) { const h = document.createElement('span'); h.className = 'hold'; h.style.width = (hold / len(c) * 100) + '%'; h.title = 'Last frame held'; el.appendChild(h); }
-    const em = document.createElement('em'); em.textContent = `${fmtT2(c.in)}–${fmtT2(c.out)}`; em.style.left = Math.max(10, -x0 + 10) + 'px'; el.appendChild(em);
+    if (hold > 0.01) { const h = document.createElement('span'); h.className = 'hold' + (c.rev ? ' first' : ''); h.style.width = (hold / len(c) * 100) + '%'; h.title = 'Last frame held'; el.appendChild(h); }
+    const em = document.createElement('em'); em.textContent = c.rev ? `◀ ${fmtT2(c.out)}–${fmtT2(c.in)}` : `${fmtT2(c.in)}–${fmtT2(c.out)}`; em.style.left = Math.max(10, -x0 + 10) + 'px'; el.appendChild(em);
     for (const side of ['in', 'out']) { const t = document.createElement('i'); t.className = 'trim ' + side; t.dataset.side = side; el.appendChild(t); }
     ln.insertBefore(el, ln.firstChild);
   }
@@ -576,12 +594,14 @@ $('#timeline').addEventListener('pointermove', (e) => {
     c.start = Math.max(0, st);
   } else if (tlDrag.mode === 'in') {        // trim / extend the start; the end stays put
     let st = snapT(orig.start + dt, pts, e);
-    st = clamp(st, Math.max(prevEnd, orig.start - orig.in), endOf(orig) - 0.05);
-    c.in = orig.in + (st - orig.start); c.start = st;
+    const earliest = orig.rev ? orig.start - Math.max(0, durOf(k) + 3600 - orig.out) : orig.start - orig.in;
+    st = clamp(st, Math.max(prevEnd, earliest), endOf(orig) - 0.05);
+    if (orig.rev) c.out = orig.out - (st - orig.start); else c.in = orig.in + (st - orig.start);
+    c.start = st;
   } else if (tlDrag.mode === 'out') {       // trim / extend the end; past the clip's end the last frame is held
     let en = snapT(endOf(orig) + dt, pts, e);
-    en = clamp(en, orig.start + 0.05, nextStart);
-    c.out = orig.in + (en - orig.start);
+    en = clamp(en, orig.start + 0.05, orig.rev ? Math.min(nextStart, orig.start + orig.out) : nextStart);
+    if (orig.rev) c.in = orig.out - (en - orig.start); else c.out = orig.in + (en - orig.start);
   }
   if (tlDrag.mode === 'move') seek(c.start); else seek(tlDrag.mode === 'in' ? c.start : endOf(c) - 0.01);
   drawTimeline();
@@ -602,7 +622,7 @@ $('#render').onclick = async () => {
     playingNow = false; tv.pause(); iv.pause();
     const {id} = await api('/api/compose', {target: S.src.target.id, influencer: S.src.influencer.id, canvas: S.canvas,
       layers: {target: r2(S.layers.target, 'target'), influencer: r2(S.layers.influencer, 'influencer')}, order: S.order,
-      clips: Object.fromEntries(KINDS.map((k) => [k, S.clips[k].map((c) => ({in: +c.in.toFixed(3), out: +c.out.toFixed(3), start: +c.start.toFixed(3)}))])),
+      clips: Object.fromEntries(KINDS.map((k) => [k, S.clips[k].map((c) => ({in: +c.in.toFixed(3), out: +c.out.toFixed(3), start: +c.start.toFixed(3), rev: !!c.rev}))])),
       vol_target: S.tracks.target.mute ? 0 : S.vol.target, vol_influencer: S.tracks.influencer.mute ? 0 : S.vol.influencer, duck: S.duck, output: $('#output').value.trim(),
       category: $('#ed-category').value === '__new__' ? '' : $('#ed-category').value});
     job = id; $('#job').hidden = false; $('#job-actions').innerHTML = ''; render(); pollJob();

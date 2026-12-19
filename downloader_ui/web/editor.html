@@ -64,6 +64,7 @@
         <button class="tool" id="t-copy" title="Copy the selected clip (Ctrl+C)">Copy</button>
         <button class="tool" id="t-paste" title="Paste at the playhead on the clip's track, over what is there (Ctrl+V)">Paste</button>
         <button class="tool" id="t-dup" title="Duplicate the selected clip right after itself (Ctrl+D)">Duplicate</button>
+        <button class="tool" id="t-rev" title="Play the selected clip backwards, in place (R). Click again to undo it.">⇄ Reverse</button>
         <button class="tool" id="t-del" title="Delete the selected clip and leave a gap (Delete)">Delete</button>
         <button class="tool" id="t-ripple" title="Remove the selected clip's stretch of time from BOTH tracks and close the gap, so everything after it stays in sync (Shift+Delete)">Ripple delete</button>
         <span class="sep"></span>
@@ -118,7 +119,7 @@
           <button data-preset="inf-full" title="Reaction full screen, target in a corner"><i class="p pip tr rev"></i>Me full</button>
           <button data-preset="swap" title="Swap the two boxes"><i class="p swap"></i>Swap</button>
         </div>
-        <p class="hint">Canvas: drag to move · corners resize · side handles crop · <b>Shift+drag</b> moves the picture inside its box · arrows nudge.<br>Timeline: click a clip to select it · drag it to move · drag its edges to trim or extend (past the end holds the last frame) · S split · Del delete · Ctrl+Z undo.</p>
+        <p class="hint">Canvas: drag to move · corners resize · side handles crop · <b>Shift+drag</b> moves the picture inside its box · arrows nudge.<br>Timeline: click a clip to select it · drag it to move · drag its edges to trim or extend (past the end holds the last frame) · S split · R reverse · Del delete · Ctrl+Z undo.</p>
       </section>
       <section id="props">
         <h3>Selected: <span id="sel-name" class="tag i">INFLUENCER</span></h3>

@@ -117,3 +117,7 @@ body.editor{height:100vh;overflow:hidden;display:flex;flex-direction:column;--t:
 .lane .wave{z-index:2}
 .track.muted .clip{filter:saturate(.25) brightness(.8)}.track.hidden .clip{opacity:.45}.track.locked .clip{cursor:not-allowed}.track.locked .clip .trim{display:none}
 #cf-name{min-width:120px}
+
+.clip.rev{background-image:repeating-linear-gradient(90deg,transparent 0 18px,#ffffff10 18px 19px)}.clip.rev.t{background-color:#2b4f7a}.clip.rev.i{background-color:#5e3a8c}
+.clip .hold.first{right:auto;left:0}
+.tool.on{border-color:#ffd35a;color:#ffd35a}

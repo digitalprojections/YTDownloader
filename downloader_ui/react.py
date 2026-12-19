@@ -135,7 +135,7 @@ def build_filter(main, reaction, layout, position, size, offset, audio_mode):
     return ";".join(parts), (cw, ch), label
 
 
-def layer_chain(info, layer, fps, delay=0.0, hold=0.0):
+def layer_chain(info, layer, fps, delay=0.0, hold=0.0, reverse=False):
     """Filter chain that turns one source into its box on the canvas. Returns (chain, x, y).
     `hold` freezes the last frame for that many extra seconds (a clip extended past its end)."""
     bw, bh = even(layer["w"]), even(layer["h"])
@@ -158,6 +158,8 @@ def layer_chain(info, layer, fps, delay=0.0, hold=0.0):
     chain += f",setsar=1,fps={fps:.3f}"
     if hold > 0.01:
         chain += f",tpad=stop_mode=clone:stop_duration={hold:.3f}"
+    if reverse:   # after scaling, so only box-sized frames are buffered
+        chain += ",reverse"
     chain += ",setpts=PTS-STARTPTS" + (f"+{delay:.3f}/TB" if delay > 0 else "")
     return chain, x, y
 
@@ -181,12 +183,17 @@ def normalize_clips(clips, duration):
     result = []
     for clip in clips or []:
         c_in, c_out, at = max(0.0, float(clip["in"])), float(clip["out"]), float(clip["start"])
-        if at < 0:
-            c_in, at = c_in - at, 0.0
+        rev = bool(clip.get("rev"))
+        if at < 0:   # the part before 0 is dropped: that is the clip's beginning (its end, when reversed)
+            if rev:
+                c_out += at
+            else:
+                c_in -= at
+            at = 0.0
         if duration > 0:
             c_in = min(c_in, max(0.0, duration - 0.04))
         if c_out - c_in >= 0.04:
-            result.append({"in": c_in, "out": c_out, "start": at})
+            result.append({"in": c_in, "out": c_out, "start": at, "rev": rev})
     return sorted(result, key=lambda c: c["start"])
 
 
@@ -208,10 +215,10 @@ def compose_plan(spec, target, influencer):
             hold = max(0.0, length - play)
             inputs += (["-ss", f"{clip['in']:.3f}"] if clip["in"] > 0 else []) + ["-t", f"{play:.3f}", "-i", path]
             if not layers[kind].get("hidden"):
-                chain, x, y = layer_chain(info, layers[kind], fps, clip["start"], hold)
+                chain, x, y = layer_chain(info, layers[kind], fps, clip["start"], hold, clip["rev"])
                 chains.append((kind, f"[{n}:v]{chain}[c{n}]", x, y, f"c{n}"))
-            if info["audio"]:
-                audio[kind].append((n, clip["start"]))
+            if info["audio"]:   # a reversed clip's held frames come first, so its sound starts after them
+                audio[kind].append((n, clip["start"] + (hold if clip["rev"] else 0), clip["rev"]))
             n += 1
     parts = [f"color=c=black:s={W}x{H}:r={fps:.3f}:d={duration:.3f}[bg]"]
     ordered = [c for kind in (spec.get("order") or ["target", "influencer"]) for c in chains if c[0] == kind]
@@ -229,8 +236,9 @@ def compose_plan(spec, target, influencer):
         pieces = audio[kind] if volumes[kind] > 0 else []
         if not pieces:
             continue
-        for index, (input_no, at) in enumerate(pieces):
-            parts.append(f"[{input_no}:a]aresample=48000,asetpts=PTS-STARTPTS,adelay={int(round(at * 1000))}:all=1[{short}{index}]")
+        for index, (input_no, at, rev) in enumerate(pieces):
+            parts.append(f"[{input_no}:a]aresample=48000,asetpts=PTS-STARTPTS{',areverse' if rev else ''},"
+                         f"adelay={int(round(at * 1000))}:all=1[{short}{index}]")
         joined = "".join(f"[{short}{index}]" for index in range(len(pieces)))
         mix = f"amix=inputs={len(pieces)}:duration=longest:normalize=0," if len(pieces) > 1 else ""
         parts.append(f"{joined}{mix}apad,volume={volumes[kind]:.2f}[{short}a]")

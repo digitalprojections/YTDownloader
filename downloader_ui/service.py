@@ -224,7 +224,7 @@ def validate_compose(data, resolve):
                 c_in, c_out = _number(clip, "in", 0, 360000), _number(clip, "out", 0, 363600)
                 if c_out - c_in < 0.04:
                     raise ValueError("A clip on the timeline is too short.")
-                checked.append({"in": c_in, "out": c_out, "start": _number(clip, "start", 0, 360000)})
+                checked.append({"in": c_in, "out": c_out, "start": _number(clip, "start", 0, 360000), "rev": bool(clip.get("rev"))})
             spec["clips"][key] = checked
         if not any(spec["clips"].values()):
             raise ValueError("The timeline is empty. Add a clip first.")

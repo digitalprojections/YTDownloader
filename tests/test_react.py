@@ -126,6 +126,22 @@ class ComposeTests(unittest.TestCase):
         self.assertIn("tpad=stop_mode=clone:stop_duration=5.000", graph)
         self.assertEqual(duration, 7)
 
+    def test_reversed_clip(self):
+        clips = {"target": [{"in": 2, "out": 6, "start": 1, "rev": True}], "influencer": []}
+        inputs, graph, _, _, duration = react.compose_plan(self.spec(clips=clips), self.target, self.cam)
+        self.assertEqual(self.input_args(inputs)[0], {"-ss": 2.0, "-t": 4.0, "file": "t.mp4"})
+        self.assertIn(",reverse,setpts=PTS-STARTPTS+1.000/TB", graph)
+        self.assertIn("areverse,adelay=1000", graph)
+        self.assertEqual(duration, 5)
+
+    def test_reversed_clip_with_hold_and_negative_start(self):
+        clips = {"target": [{"in": 18, "out": 23, "start": 0, "rev": True}], "influencer": []}
+        _, graph, _, _, _ = react.compose_plan(self.spec(clips=clips), self.target, self.cam)
+        self.assertIn("tpad=stop_mode=clone:stop_duration=3.000,reverse", graph)   # the held last frame comes first
+        self.assertIn("areverse,adelay=3000", graph)
+        self.assertEqual(react.normalize_clips([{"in": 2, "out": 8, "start": -1, "rev": True}], 20),
+                         [{"in": 2, "out": 7, "start": 0.0, "rev": True}])
+
     def test_hidden_and_muted(self):
         spec = self.spec(clips={"target": [{"in": 0, "out": 5, "start": 0}], "influencer": [{"in": 0, "out": 5, "start": 0}]},
                          vol_target=0, vol_influencer=0)
