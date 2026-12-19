@@ -209,7 +209,7 @@ function loadSource(kind, item) {
   render(); save();
 }
 async function pick(kind) {
-  srcMsg(kind, 'A file window is open. It may be behind your browser.');
+  srcMsg(kind, 'Choose a file in the window that just opened…');
   try { const r = await api('/api/media/pick', {title: kind === 'target' ? 'Choose the clip you react to' : 'Choose your reaction clip'}); srcMsg(kind, ''); if (r.item) loadSource(kind, r.item); refreshLib(); }
   catch (e) { srcMsg(kind, e.message, true); }
 }

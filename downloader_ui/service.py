@@ -1,5 +1,4 @@
 """Download process lifecycle, independent of the HTTP interface."""
-import base64
 import hashlib
 import importlib.util
 import json
@@ -223,17 +222,47 @@ def clean_category(name):
     return " ".join(name.split())[:40]
 
 
-PICK_SCRIPT = r"""
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Windows.Forms
-$owner = New-Object System.Windows.Forms.Form
-$owner.TopMost = $true
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Title = 'TITLE'
-$dialog.Filter = 'Video files|*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.wmv;*.mpg;*.mpeg;*.ts|All files|*.*'
-$dialog.InitialDirectory = 'FOLDER'
-if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileName }
-"""
+def open_file_dialog(title, folder):
+    """Standard Windows "Open" dialog, shown in front of the window the user is looking at (the browser).
+
+    Runs in-process through comdlg32 so it needs no helper program and can be owned by the browser
+    window: an owned dialog always opens on top of it instead of behind it. Returns a path or None."""
+    import ctypes
+    from ctypes import wintypes
+
+    class OPENFILENAMEW(ctypes.Structure):
+        _fields_ = [("lStructSize", wintypes.DWORD), ("hwndOwner", wintypes.HWND), ("hInstance", wintypes.HINSTANCE),
+                    ("lpstrFilter", wintypes.LPCWSTR), ("lpstrCustomFilter", wintypes.LPWSTR), ("nMaxCustFilter", wintypes.DWORD),
+                    ("nFilterIndex", wintypes.DWORD), ("lpstrFile", wintypes.LPWSTR), ("nMaxFile", wintypes.DWORD),
+                    ("lpstrFileTitle", wintypes.LPWSTR), ("nMaxFileTitle", wintypes.DWORD), ("lpstrInitialDir", wintypes.LPCWSTR),
+                    ("lpstrTitle", wintypes.LPCWSTR), ("Flags", wintypes.DWORD), ("nFileOffset", wintypes.WORD),
+                    ("nFileExtension", wintypes.WORD), ("lpstrDefExt", wintypes.LPCWSTR), ("lCustData", wintypes.LPARAM),
+                    ("lpfnHook", ctypes.c_void_p), ("lpTemplateName", wintypes.LPCWSTR), ("pvReserved", ctypes.c_void_p),
+                    ("dwReserved", wintypes.DWORD), ("FlagsEx", wintypes.DWORD)]
+
+    user32, comdlg32, ole32 = ctypes.windll.user32, ctypes.windll.comdlg32, ctypes.windll.ole32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    ole32.CoInitializeEx(None, 0x2)  # apartment-threaded, needed by the Explorer-style dialog
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        patterns = ";".join("*" + ext for ext in sorted(VIDEO_EXTENSIONS))
+        file_filter = f"Video files\0{patterns}\0All files\0*.*\0\0"
+        dialog = OPENFILENAMEW()
+        dialog.lStructSize = ctypes.sizeof(OPENFILENAMEW)
+        dialog.hwndOwner = user32.GetForegroundWindow()
+        dialog.lpstrFilter = file_filter
+        dialog.nFilterIndex = 1
+        dialog.lpstrFile = ctypes.cast(buffer, wintypes.LPWSTR)
+        dialog.nMaxFile = len(buffer)
+        dialog.lpstrInitialDir = folder if Path(folder).is_dir() else None
+        dialog.lpstrTitle = title
+        # OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_DONTADDTORECENT
+        dialog.Flags = 0x80000 | 0x1000 | 0x800 | 0x8 | 0x4 | 0x2000000
+        return buffer.value if comdlg32.GetOpenFileNameW(ctypes.byref(dialog)) else None
+    finally:
+        ole32.CoUninitialize()
+
+
 
 
 def finite_number(value):
@@ -425,12 +454,15 @@ class DownloadService:
             raise ValueError("The file picker is only available on Windows. Paste the file path instead.")
         with self.lock:
             folder = self.settings["output"]
-        script = PICK_SCRIPT.replace("TITLE", title.replace("'", "")).replace("FOLDER", folder.replace("'", "''"))
-        encoded = base64.b64encode(script.encode("utf-16-le")).decode()
-        result = subprocess.run(["powershell", "-NoProfile", "-STA", "-EncodedCommand", encoded], capture_output=True,
-                                timeout=900, creationflags=subprocess.CREATE_NO_WINDOW)
-        chosen = result.stdout.decode("utf-8", errors="replace").strip().splitlines()
-        return self.register_media(chosen[-1]) if chosen else None
+            if getattr(self, "picking", False):
+                raise ValueError("A file window is already open. Finish or cancel it first.")
+            self.picking = True
+        try:
+            chosen = open_file_dialog(title, folder)
+        finally:
+            with self.lock:
+                self.picking = False
+        return self.register_media(chosen) if chosen else None
 
     def start_compose(self, data):
         spec = validate_compose(data, self.resolve_media)
