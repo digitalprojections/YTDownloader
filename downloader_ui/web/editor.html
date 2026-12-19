@@ -52,27 +52,50 @@
         </div>
       </div>
       <div class="transport">
-        <button id="play" class="secondary big" title="Play / pause (Space)">▶</button>
+        <button id="play" class="secondary big" title="Play / pause (Space or K)">▶</button>
         <button id="to-start" class="secondary" title="Go to the start of the cut (Home)">⏮</button>
-        <span id="time" class="mono">0:00.0 / 0:00.0</span>
+        <button id="fr-back" class="secondary" title="One frame back (Alt+←)">◀︎|</button>
+        <button id="fr-fwd" class="secondary" title="One frame forward (Alt+→)">|▶︎</button>
+        <span id="time" class="mono">0:00.00 / 0:00.00</span>
         <label class="chk"><input type="checkbox" id="loop" checked> Loop</label>
         <span class="sep"></span>
-        <span class="lab">Reaction starts at</span>
-        <button class="secondary" id="off-m" title="One frame earlier (,)">−</button>
-        <input id="offset" type="number" step="0.01" value="0" title="Seconds into the target where the reaction begins. Drag the purple bar below, too.">
-        <button class="secondary" id="off-p" title="One frame later (.)">+</button>
-        <button class="secondary" id="off-here" title="Make the reaction start at the playhead">Start at playhead</button>
-        <span class="sep"></span>
-        <button class="secondary" id="trim-in" title="Cut the start at the playhead ([)">[ In</button>
-        <button class="secondary" id="trim-out" title="Cut the end at the playhead (])">Out ]</button>
-        <button class="secondary" id="trim-reset" title="Use the whole target clip">Full length</button>
+        <button class="secondary" id="off-here" title="Move the reaction so it starts at the playhead">Reaction starts here</button>
+        <button class="secondary" id="trim-in" title="Cut the target's start at the playhead ([)">[ Target in</button>
+        <button class="secondary" id="trim-out" title="Cut the target's end at the playhead (])">Target out ]</button>
+        <button class="secondary" id="split-inf" title="Cut the reaction's end at the playhead">Reaction out ]</button>
+        <button class="secondary" id="trim-reset" title="Use both clips in full">Reset cuts</button>
         <span id="cut" class="mono dim"></span>
+      </div>
+      <div class="tl-tools">
+        <div class="tl-group" title="Exact times in seconds">
+          <span class="lab t">Target</span>
+          <label>in<input id="f-tin" type="number" step="0.01" min="0"></label>
+          <label>out<input id="f-tout" type="number" step="0.01" min="0"></label>
+          <span class="lab i">Reaction</span>
+          <label>starts at<span class="nudge"><button id="off-m" title="One frame earlier (,)">−</button><input id="f-off" type="number" step="0.01"><button id="off-p" title="One frame later (.)">+</button></span></label>
+          <label>in<input id="f-iin" type="number" step="0.01" min="0"></label>
+          <label>out<input id="f-iout" type="number" step="0.01" min="0"></label>
+        </div>
+        <div class="tl-group right">
+          <button id="snap" class="tog on" title="Snap clip edges to the playhead, cuts and each other (hold Alt while dragging to turn it off for a moment)">🧲 Snap</button>
+          <button id="zoom-out" class="tog" title="Zoom out (−)">−</button>
+          <input id="zoom" type="range" min="0" max="100" value="0" title="Zoom the timeline (Ctrl + mouse wheel)">
+          <button id="zoom-in" class="tog" title="Zoom in (=)">+</button>
+          <button id="zoom-fit" class="tog" title="Show everything">Fit</button>
+        </div>
       </div>
       <div id="timeline" class="timeline">
         <div class="ruler" id="ruler"></div>
-        <div class="track"><span class="tname t">Target</span><div class="lane" id="lane-t"><div class="bar t" id="bar-t"><span class="trim-dim l"></span><span class="trim-dim r"></span><i class="trim in" data-trim="in"></i><i class="trim out" data-trim="out"></i><em></em></div></div></div>
-        <div class="track"><span class="tname i">Influencer</span><div class="lane" id="lane-i"><div class="bar i" id="bar-i"><em></em></div></div></div>
+        <div class="track" data-k="target">
+          <div class="thead"><span class="tname t">Target</span><span class="tbtns"><button class="tb" data-t="mute" title="Mute this track (M)">M</button><button class="tb" data-t="hide" title="Hide this track's picture (H)">👁</button><button class="tb" data-t="lock" title="Lock: no moving or trimming">🔒</button></span></div>
+          <div class="lane" id="lane-t"><div class="bar t" id="bar-t"><span class="trim-dim l"></span><span class="trim-dim r"></span><i class="trim in" data-trim="in"></i><i class="trim out" data-trim="out"></i><em></em></div><canvas class="wave" id="wave-t"></canvas></div>
+        </div>
+        <div class="track" data-k="influencer">
+          <div class="thead"><span class="tname i">Influencer</span><span class="tbtns"><button class="tb" data-t="mute" title="Mute this track (M)">M</button><button class="tb" data-t="hide" title="Hide this track's picture (H)">👁</button><button class="tb" data-t="lock" title="Lock: no moving or trimming">🔒</button></span></div>
+          <div class="lane" id="lane-i"><div class="ghost" id="ghost-i"></div><div class="bar i" id="bar-i"><i class="trim in" data-trim="iin"></i><i class="trim out" data-trim="iout"></i><em></em></div><canvas class="wave" id="wave-i"></canvas></div>
+        </div>
         <div class="playhead" id="playhead"><b></b></div>
+        <div class="snapline" id="snapline" hidden></div>
       </div>
     </section>
     <aside class="ed-right">

@@ -104,7 +104,7 @@ Open **Reaction editor** in the sidebar. Load the **target** (the clip you react
 
 - **Canvas**: 16:9, 9:16, 1:1, 4:5 or 4K. Both clips show live on it.
 - **Arrange**: drag to move (snaps to edges, centers and the other clip), corners resize, side handles crop, Shift+drag moves the picture inside its box, arrow keys nudge. Fill box / Whole picture, border, bring to front / send back, exact X/Y/W/H. One-click layouts: corners, side by side, stacked, reaction on top, reaction full screen, swap.
-- **Timeline**: drag the purple bar (or use −/+ = one frame, `,` / `.`) to set where the reaction starts; drag the yellow handles or press `[` / `]` to cut the target. Play previews both clips in sync.
+- **Timeline**: audio waveforms on both tracks for lining up the reaction. Drag the purple bar to set where the reaction starts (−/+ or `,` / `.` = one frame); drag the yellow handles to trim the target **and** the reaction (or `[` / `]`, "Reaction out ]" at the playhead); exact in/out/start times in seconds. Ctrl + wheel zooms around the cursor, the wheel scrolls, Fit shows everything. Snap (magnet) to the playhead, cuts and clip edges; hold Alt to drag freely. Per-track **M**ute, hide (👁) and lock (🔒) buttons, also used by the render. Alt+←/→ steps one frame, J/K/L = back 1 s / play-pause / forward 1 s.
 - **Sound**: volume per clip, and lowering the target while you talk (in the render).
 - **Render video** writes `<target> - reaction.mp4` (NVENC when available) and shows Watch / Open folder. The work in progress is kept in the browser between sessions.
 

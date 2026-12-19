@@ -9,7 +9,7 @@ import re
 import secrets
 import subprocess
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
 from . import __version__
@@ -124,6 +124,14 @@ def create_server(port=8765, data_dir=None):
             path = urlsplit(self.path).path
             if path.startswith("/audio/"):
                 return self.serve_audio(path)
+            if path == "/api/media/peaks":
+                if self.headers.get("X-App-Token") != token:
+                    return self.reply(403, {"error": "Invalid session."})
+                media_id = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+                try:
+                    return self.reply(200, service.media_peaks(media_id))
+                except (OSError, subprocess.SubprocessError):
+                    return self.reply(200, {"rate": 50, "peaks": []})
             if path == "/api/media":
                 if self.headers.get("X-App-Token") != token:
                     return self.reply(403, {"error": "Invalid session."})

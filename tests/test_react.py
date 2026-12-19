@@ -91,7 +91,8 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual(duration, 10)
         self.assertEqual(inputs[:4], ["-ss", "5.000", "-t", "10.000"])
         self.assertIn("-ss", inputs[5:])           # influencer already running at the cut: skip 2 s of it
-        self.assertEqual(inputs[inputs.index("-i", 5) - 1], "2.000")
+        self.assertEqual(inputs[inputs.index("-ss", 5) + 1], "2.000")
+        self.assertEqual(inputs[inputs.index("-t", 5) + 1], "13.000")   # 15 s clip minus the 2 s skipped
         self.assertIn("pad=", graph)
         self.assertEqual(label, "[a]")
 
@@ -106,6 +107,17 @@ class ComposeTests(unittest.TestCase):
                                                    self.target, self.cam)
         self.assertLess(graph.index("[bg][iv]"), graph.index("[l0][tv]"))
         self.assertIsNone(label)
+
+    def test_influencer_trim_and_hidden_track(self):
+        spec = self.spec(offset=8, inf_in=4, inf_out=10)
+        spec["layers"]["target"]["hidden"] = True
+        inputs, graph, _, _, _ = react.compose_plan(spec, self.target, self.cam)
+        self.assertEqual(inputs[inputs.index("-ss", 5) + 1], "4.000")   # starts from the reaction's in point
+        self.assertEqual(inputs[inputs.index("-t", 5) + 1], "6.000")    # in 4 s .. out 10 s
+        self.assertNotIn("[tv]", graph)
+        self.assertIn("[bg][iv]overlay", graph)
+        both_hidden = self.spec(); both_hidden["layers"]["target"]["hidden"] = both_hidden["layers"]["influencer"]["hidden"] = True
+        self.assertIn("[bg]format=yuv420p[v]", react.compose_plan(both_hidden, self.target, self.cam)[1])
 
     def test_validate_compose(self):
         from downloader_ui.service import validate_compose

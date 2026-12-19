@@ -166,21 +166,36 @@ def compose_plan(spec, target, influencer):
     end = min(target["duration"], max(start + 0.5, end))
     duration = end - start
     offset = float(spec.get("offset", 0))           # influencer starts this many seconds into the target
-    inf_seek = max(0.0, start - offset)              # skip the part of the influencer before the cut
-    inf_delay = max(0.0, offset - start)             # or wait before it appears
+    inf_in = min(max(0.0, float(spec.get("inf_in") or 0)), max(0.0, influencer["duration"] - 0.05))
+    inf_out = float(spec.get("inf_out") or influencer["duration"] or 0) or influencer["duration"]
+    inf_out = min(inf_out, influencer["duration"]) if influencer["duration"] > 0 else inf_out
+    inf_len = max(0.05, inf_out - inf_in)            # the part of the influencer clip that is used
+    skip = max(0.0, start - offset)                  # influencer already running when the cut begins
+    inf_seek = inf_in + skip
+    inf_delay = max(0.0, offset - start)             # or it appears later
+    inf_play = max(0.05, inf_len - skip)
     fps = min(60.0, target["fps"])
     layers = spec["layers"]
-    chains = {"target": layer_chain(target, layers["target"], fps),
-              "influencer": layer_chain(influencer, layers["influencer"], fps, inf_delay)}
-    parts = [f"color=c=black:s={W}x{H}:r={fps:.3f}:d={duration:.3f}[bg]",
-             f"[0:v]{chains['target'][0]}[tv]", f"[1:v]{chains['influencer'][0]}[iv]"]
+    visible = [n for n in (spec.get("order") or ["target", "influencer"]) if not layers[n].get("hidden")]
+    chains = {}
+    if "target" in visible:
+        chains["target"] = layer_chain(target, layers["target"], fps)
+    if "influencer" in visible:
+        chains["influencer"] = layer_chain(influencer, layers["influencer"], fps, inf_delay)
+    parts = [f"color=c=black:s={W}x{H}:r={fps:.3f}:d={duration:.3f}[bg]"]
+    if "target" in chains:
+        parts.append(f"[0:v]{chains['target'][0]}[tv]")
+    if "influencer" in chains:
+        parts.append(f"[1:v]{chains['influencer'][0]}[iv]")
     last = "bg"
-    for index, name in enumerate(spec.get("order") or ["target", "influencer"]):
-        out = "v" if index == 1 else "l0"
+    for index, name in enumerate(visible):
+        out = "v" if index == len(visible) - 1 else f"l{index}"
         label = "tv" if name == "target" else "iv"
         fmt = ",format=yuv420p" if out == "v" else ""
         parts.append(f"[{last}][{label}]overlay={chains[name][1]}:{chains[name][2]}:eof_action=pass{fmt}[{out}]")
         last = out
+    if not visible:
+        parts.append("[bg]format=yuv420p[v]")
     vt = max(0.0, float(spec.get("vol_target", 1)))
     vi = max(0.0, float(spec.get("vol_influencer", 1)))
     has_t, has_i = target["audio"] and vt > 0, influencer["audio"] and vi > 0
@@ -200,7 +215,7 @@ def compose_plan(spec, target, influencer):
     else:
         label = None
     inputs = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", spec["target"]]
-    inputs += (["-ss", f"{inf_seek:.3f}"] if inf_seek > 0 else []) + ["-i", spec["influencer"]]
+    inputs += (["-ss", f"{inf_seek:.3f}"] if inf_seek > 0 else []) + ["-t", f"{inf_play:.3f}", "-i", spec["influencer"]]
     return inputs, ";".join(parts), label, (W, H), duration
 
 

@@ -196,13 +196,16 @@ def validate_compose(data, resolve):
                                "w": _number(layer, "w", 8, 8 * W), "h": _number(layer, "h", 8, 8 * H),
                                "fit": "contain" if layer.get("fit") == "contain" else "cover",
                                "px": _number(layer, "px", 0, 1, 0.5), "py": _number(layer, "py", 0, 1, 0.5),
-                               "border": int(_number(layer, "border", 0, 40, 0))}
+                               "border": int(_number(layer, "border", 0, 40, 0)), "hidden": bool(layer.get("hidden"))}
     order = data.get("order") or ["target", "influencer"]
     if sorted(order) != ["influencer", "target"]:
         raise ValueError("Invalid layer order.")
     spec["order"] = list(order)
     spec["offset"] = _number(data, "offset", -36000, 36000, 0)
     spec["trim_start"] = _number(data, "trim_start", 0, 360000, 0)
+    spec["inf_in"] = _number(data, "inf_in", 0, 360000, 0)
+    inf_out = data.get("inf_out")
+    spec["inf_out"] = None if inf_out in (None, 0) else _number(data, "inf_out", 0, 360000)
     trim_end = data.get("trim_end")
     spec["trim_end"] = None if trim_end in (None, 0) else _number(data, "trim_end", 0, 360000)
     spec["vol_target"] = _number(data, "vol_target", 0, 2, 1)
@@ -448,6 +451,29 @@ class DownloadService:
             items.append(self.register_media(path))
         return sorted(items, key=lambda item: item["modified"], reverse=True)[:200]
 
+    def media_peaks(self, media_id):
+        """Audio loudness envelope for the editor's waveform: `rate` values per second, scaled 0..1."""
+        from array import array
+        path = self.media_file(media_id)
+        key = (str(path), path.stat().st_mtime)
+        cache = self.__dict__.setdefault("_peaks", {})
+        if key in cache:
+            return cache[key]
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        result = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "1000", "-f", "s16le", "-"],
+                                capture_output=True, timeout=600, creationflags=flags)
+        samples = array("h")
+        samples.frombytes(result.stdout[:len(result.stdout) // 2 * 2])
+        rate = 50 if len(samples) <= 1000 * 1800 else 10
+        step = 1000 // rate
+        peaks = [max(max(samples[i:i + step]), -min(samples[i:i + step])) for i in range(0, len(samples) - step + 1, step)]
+        top = max(peaks, default=0) or 1
+        data = {"rate": rate, "peaks": [round(p / top, 3) for p in peaks]}
+        if len(cache) > 20:
+            cache.clear()
+        cache[key] = data
+        return data
+
     def pick_file(self, title="Choose a video"):
         """Native Windows open-file dialog (the browser can't give the app a real file path)."""
         if os.name != "nt":
@@ -490,9 +516,9 @@ class DownloadService:
         folder = self.data_dir / "compose"
         folder.mkdir(parents=True, exist_ok=True)
         spec_path = folder / f"{job['id']}.json"
-        keys = ("canvas", "layers", "order", "offset", "trim_start", "trim_end", "vol_target", "vol_influencer",
+        keys = ("canvas", "layers", "order", "offset", "trim_start", "trim_end", "inf_in", "inf_out", "vol_target", "vol_influencer",
                 "duck", "output", "target", "influencer")
-        spec_path.write_text(json.dumps({k: job["request"][k] for k in keys}, ensure_ascii=False), encoding="utf-8")
+        spec_path.write_text(json.dumps({k: job["request"].get(k) for k in keys}, ensure_ascii=False), encoding="utf-8")
         try:
             return self._execute(job, compose_command(spec_path))
         finally:
