@@ -135,8 +135,9 @@ def build_filter(main, reaction, layout, position, size, offset, audio_mode):
     return ";".join(parts), (cw, ch), label
 
 
-def layer_chain(info, layer, fps, delay=0.0):
-    """Filter chain that turns one source into its box on the canvas. Returns (chain, x, y)."""
+def layer_chain(info, layer, fps, delay=0.0, hold=0.0):
+    """Filter chain that turns one source into its box on the canvas. Returns (chain, x, y).
+    `hold` freezes the last frame for that many extra seconds (a clip extended past its end)."""
     bw, bh = even(layer["w"]), even(layer["h"])
     x, y = int(round(layer["x"])), int(round(layer["y"]))
     if layer.get("fit", "cover") == "cover":
@@ -154,68 +155,96 @@ def layer_chain(info, layer, fps, delay=0.0):
     if border > 0:
         chain += f",pad={bw + 2 * border}:{bh + 2 * border}:{border}:{border}:white"
         x, y = x - border, y - border
-    chain += f",setsar=1,fps={fps:.3f},setpts=PTS-STARTPTS" + (f"+{delay:.3f}/TB" if delay > 0 else "")
+    chain += f",setsar=1,fps={fps:.3f}"
+    if hold > 0.01:
+        chain += f",tpad=stop_mode=clone:stop_duration={hold:.3f}"
+    chain += ",setpts=PTS-STARTPTS" + (f"+{delay:.3f}/TB" if delay > 0 else "")
     return chain, x, y
 
 
+def legacy_clips(spec, target, influencer):
+    """Clips for an older single-clip spec (trim + offset), so retries from history still work."""
+    start = min(max(0.0, float(spec.get("trim_start") or 0)), max(0.0, target["duration"] - 0.5))
+    end = min(target["duration"], max(start + 0.5, float(spec.get("trim_end") or target["duration"])))
+    inf_in = max(0.0, float(spec.get("inf_in") or 0))
+    inf_out = float(spec.get("inf_out") or influencer["duration"] or 0)
+    at = float(spec.get("offset", 0)) - start        # where the reaction lands on the new timeline
+    if at < 0:
+        inf_in, at = inf_in - at, 0.0
+    inf_out = min(inf_out, inf_in + (end - start) - at)   # older renders stopped where the target cut ended
+    reaction = [{"in": inf_in, "out": inf_out, "start": at}] if inf_out - inf_in > 0.04 else []
+    return {"target": [{"in": start, "out": end, "start": 0.0}], "influencer": reaction}
+
+
+def normalize_clips(clips, duration):
+    """Clean clip list: inside the source (out may run past the end = hold), no negative start, sorted."""
+    result = []
+    for clip in clips or []:
+        c_in, c_out, at = max(0.0, float(clip["in"])), float(clip["out"]), float(clip["start"])
+        if at < 0:
+            c_in, at = c_in - at, 0.0
+        if duration > 0:
+            c_in = min(c_in, max(0.0, duration - 0.04))
+        if c_out - c_in >= 0.04:
+            result.append({"in": c_in, "out": c_out, "start": at})
+    return sorted(result, key=lambda c: c["start"])
+
+
 def compose_plan(spec, target, influencer):
-    """ffmpeg input options, filter graph and audio label for a free layout made in the editor."""
+    """ffmpeg inputs, filter graph and audio label for the editor's timeline: any number of clips per track."""
     W, H = even(spec["canvas"]["w"]), even(spec["canvas"]["h"])
-    start = min(max(0.0, float(spec.get("trim_start", 0))), max(0.0, target["duration"] - 0.5))
-    end = float(spec.get("trim_end") or target["duration"])
-    end = min(target["duration"], max(start + 0.5, end))
-    duration = end - start
-    offset = float(spec.get("offset", 0))           # influencer starts this many seconds into the target
-    inf_in = min(max(0.0, float(spec.get("inf_in") or 0)), max(0.0, influencer["duration"] - 0.05))
-    inf_out = float(spec.get("inf_out") or influencer["duration"] or 0) or influencer["duration"]
-    inf_out = min(inf_out, influencer["duration"]) if influencer["duration"] > 0 else inf_out
-    inf_len = max(0.05, inf_out - inf_in)            # the part of the influencer clip that is used
-    skip = max(0.0, start - offset)                  # influencer already running when the cut begins
-    inf_seek = inf_in + skip
-    inf_delay = max(0.0, offset - start)             # or it appears later
-    inf_play = max(0.05, inf_len - skip)
+    infos = {"target": target, "influencer": influencer}
+    raw = spec.get("clips") or legacy_clips(spec, target, influencer)
+    clips = {k: normalize_clips(raw.get(k), infos[k]["duration"]) for k in infos}
+    duration = max([c["start"] + c["out"] - c["in"] for k in clips for c in clips[k]] + [0.5])
     fps = min(60.0, target["fps"])
     layers = spec["layers"]
-    visible = [n for n in (spec.get("order") or ["target", "influencer"]) if not layers[n].get("hidden")]
-    chains = {}
-    if "target" in visible:
-        chains["target"] = layer_chain(target, layers["target"], fps)
-    if "influencer" in visible:
-        chains["influencer"] = layer_chain(influencer, layers["influencer"], fps, inf_delay)
+    inputs, chains, audio, n = [], [], {"target": [], "influencer": []}, 0
+    for kind in ("target", "influencer"):
+        info, path = infos[kind], spec[kind]
+        for clip in clips[kind]:
+            length = clip["out"] - clip["in"]
+            play = max(0.04, min(length, info["duration"] - clip["in"])) if info["duration"] > 0 else length
+            hold = max(0.0, length - play)
+            inputs += (["-ss", f"{clip['in']:.3f}"] if clip["in"] > 0 else []) + ["-t", f"{play:.3f}", "-i", path]
+            if not layers[kind].get("hidden"):
+                chain, x, y = layer_chain(info, layers[kind], fps, clip["start"], hold)
+                chains.append((kind, f"[{n}:v]{chain}[c{n}]", x, y, f"c{n}"))
+            if info["audio"]:
+                audio[kind].append((n, clip["start"]))
+            n += 1
     parts = [f"color=c=black:s={W}x{H}:r={fps:.3f}:d={duration:.3f}[bg]"]
-    if "target" in chains:
-        parts.append(f"[0:v]{chains['target'][0]}[tv]")
-    if "influencer" in chains:
-        parts.append(f"[1:v]{chains['influencer'][0]}[iv]")
+    ordered = [c for kind in (spec.get("order") or ["target", "influencer"]) for c in chains if c[0] == kind]
     last = "bg"
-    for index, name in enumerate(visible):
-        out = "v" if index == len(visible) - 1 else f"l{index}"
-        label = "tv" if name == "target" else "iv"
-        fmt = ",format=yuv420p" if out == "v" else ""
-        parts.append(f"[{last}][{label}]overlay={chains[name][1]}:{chains[name][2]}:eof_action=pass{fmt}[{out}]")
+    for index, (_, chain, x, y, label) in enumerate(ordered):
+        parts.append(chain)
+        out = "v" if index == len(ordered) - 1 else f"l{index}"
+        parts.append(f"[{last}][{label}]overlay={x}:{y}:eof_action=pass" + (",format=yuv420p" if out == "v" else "") + f"[{out}]")
         last = out
-    if not visible:
+    if not ordered:
         parts.append("[bg]format=yuv420p[v]")
-    vt = max(0.0, float(spec.get("vol_target", 1)))
-    vi = max(0.0, float(spec.get("vol_influencer", 1)))
-    has_t, has_i = target["audio"] and vt > 0, influencer["audio"] and vi > 0
-    t_audio = f"[0:a]aresample=48000,asetpts=PTS-STARTPTS,volume={vt:.2f}"
-    i_audio = f"[1:a]aresample=48000,asetpts=PTS-STARTPTS,adelay={int(round(inf_delay * 1000))}:all=1,apad,volume={vi:.2f}"
+    volumes = {"target": max(0.0, float(spec.get("vol_target", 1))), "influencer": max(0.0, float(spec.get("vol_influencer", 1)))}
+    mixed = {}
+    for kind, short in (("target", "t"), ("influencer", "i")):
+        pieces = audio[kind] if volumes[kind] > 0 else []
+        if not pieces:
+            continue
+        for index, (input_no, at) in enumerate(pieces):
+            parts.append(f"[{input_no}:a]aresample=48000,asetpts=PTS-STARTPTS,adelay={int(round(at * 1000))}:all=1[{short}{index}]")
+        joined = "".join(f"[{short}{index}]" for index in range(len(pieces)))
+        mix = f"amix=inputs={len(pieces)}:duration=longest:normalize=0," if len(pieces) > 1 else ""
+        parts.append(f"{joined}{mix}apad,volume={volumes[kind]:.2f}[{short}a]")
+        mixed[kind] = f"[{short}a]"
     label = "[a]"
-    if has_t and has_i and spec.get("duck", True):
-        parts += [t_audio + "[ta]", i_audio + ",asplit=2[ik][im]",
-                  "[ta][ik]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=450:makeup=1[td]",
-                  "[td][im]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"]
-    elif has_t and has_i:
-        parts += [t_audio + "[ta]", i_audio + "[ia]", "[ta][ia]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"]
-    elif has_t:
-        parts.append(t_audio + "[a]")
-    elif has_i:
-        parts.append(i_audio + "[a]")
+    if len(mixed) == 2 and spec.get("duck", True):
+        parts += ["[ia]asplit=2[ik][im]", "[ta][ik]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=450:makeup=1[td]",
+                  "[td][im]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]"]
+    elif len(mixed) == 2:
+        parts.append("[ta][ia]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]")
+    elif mixed:
+        parts.append(f"{next(iter(mixed.values()))}anull[a]")
     else:
         label = None
-    inputs = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", spec["target"]]
-    inputs += (["-ss", f"{inf_seek:.3f}"] if inf_seek > 0 else []) + ["-t", f"{inf_play:.3f}", "-i", spec["influencer"]]
     return inputs, ";".join(parts), label, (W, H), duration
 
 

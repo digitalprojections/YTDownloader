@@ -53,46 +53,53 @@
       </div>
       <div class="transport">
         <button id="play" class="secondary big" title="Play / pause (Space or K)">▶</button>
-        <button id="to-start" class="secondary" title="Go to the start of the cut (Home)">⏮</button>
+        <button id="to-start" class="secondary" title="Go to the start (Home)">⏮</button>
         <button id="fr-back" class="secondary" title="One frame back (Alt+←)">◀︎|</button>
         <button id="fr-fwd" class="secondary" title="One frame forward (Alt+→)">|▶︎</button>
         <span id="time" class="mono">0:00.00 / 0:00.00</span>
         <label class="chk"><input type="checkbox" id="loop" checked> Loop</label>
         <span class="sep"></span>
-        <button class="secondary" id="off-here" title="Move the reaction so it starts at the playhead">Reaction starts here</button>
-        <button class="secondary" id="trim-in" title="Cut the target's start at the playhead ([)">[ Target in</button>
-        <button class="secondary" id="trim-out" title="Cut the target's end at the playhead (])">Target out ]</button>
-        <button class="secondary" id="split-inf" title="Cut the reaction's end at the playhead">Reaction out ]</button>
-        <button class="secondary" id="trim-reset" title="Use both clips in full">Reset cuts</button>
+        <button class="tool" id="t-split" title="Split the selected track's clip at the playhead (S). Shift+S splits both tracks.">✂ Split</button>
+        <button class="tool" id="t-cut" title="Cut the selected clip (Ctrl+X)">Cut</button>
+        <button class="tool" id="t-copy" title="Copy the selected clip (Ctrl+C)">Copy</button>
+        <button class="tool" id="t-paste" title="Paste at the playhead on the clip's track, over what is there (Ctrl+V)">Paste</button>
+        <button class="tool" id="t-dup" title="Duplicate the selected clip right after itself (Ctrl+D)">Duplicate</button>
+        <button class="tool" id="t-del" title="Delete the selected clip and leave a gap (Delete)">Delete</button>
+        <button class="tool" id="t-ripple" title="Remove the selected clip's stretch of time from BOTH tracks and close the gap, so everything after it stays in sync (Shift+Delete)">Ripple delete</button>
+        <span class="sep"></span>
+        <button class="tool" id="t-undo" title="Undo (Ctrl+Z)">↶</button>
+        <button class="tool" id="t-redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)">↷</button>
         <span id="cut" class="mono dim"></span>
       </div>
       <div class="tl-tools">
-        <div class="tl-group" title="Exact times in seconds">
-          <span class="lab t">Target</span>
-          <label>in<input id="f-tin" type="number" step="0.01" min="0"></label>
-          <label>out<input id="f-tout" type="number" step="0.01" min="0"></label>
-          <span class="lab i">Reaction</span>
-          <label>starts at<span class="nudge"><button id="off-m" title="One frame earlier (,)">−</button><input id="f-off" type="number" step="0.01"><button id="off-p" title="One frame later (.)">+</button></span></label>
-          <label>in<input id="f-iin" type="number" step="0.01" min="0"></label>
-          <label>out<input id="f-iout" type="number" step="0.01" min="0"></label>
+        <div class="tl-group" id="clip-fields" title="Selected clip, exact times in seconds">
+          <span class="lab" id="cf-name">No clip selected</span>
+          <label>at<span class="nudge"><button id="cf-m" title="One frame earlier (,)">−</button><input id="cf-start" type="number" step="0.01" min="0"><button id="cf-p" title="One frame later (.)">+</button></span></label>
+          <label>uses from<input id="cf-in" type="number" step="0.01" min="0"></label>
+          <label>to<input id="cf-out" type="number" step="0.01" min="0"></label>
+          <span id="cf-len" class="mono dim"></span>
+          <button class="tog" id="cf-here" title="Move the selected clip so it starts at the playhead">Move to playhead</button>
+          <button class="tog" id="cf-trimin" title="Trim the selected clip's start to the playhead ([)">[ Trim start</button>
+          <button class="tog" id="cf-trimout" title="Trim the selected clip's end to the playhead (])">Trim end ]</button>
         </div>
         <div class="tl-group right">
-          <button id="snap" class="tog on" title="Snap clip edges to the playhead, cuts and each other (hold Alt while dragging to turn it off for a moment)">🧲 Snap</button>
+          <button id="snap" class="tog on" title="Snap clip edges to the playhead and other clips (hold Alt while dragging to turn it off for a moment)">🧲 Snap</button>
           <button id="zoom-out" class="tog" title="Zoom out (−)">−</button>
           <input id="zoom" type="range" min="0" max="100" value="0" title="Zoom the timeline (Ctrl + mouse wheel)">
           <button id="zoom-in" class="tog" title="Zoom in (=)">+</button>
           <button id="zoom-fit" class="tog" title="Show everything">Fit</button>
+          <button id="t-reset" class="tog" title="Put both clips back whole at the start">Reset timeline</button>
         </div>
       </div>
       <div id="timeline" class="timeline">
         <div class="ruler" id="ruler"></div>
         <div class="track" data-k="target">
           <div class="thead"><span class="tname t">Target</span><span class="tbtns"><button class="tb" data-t="mute" title="Mute this track (M)">M</button><button class="tb" data-t="hide" title="Hide this track's picture (H)">👁</button><button class="tb" data-t="lock" title="Lock: no moving or trimming">🔒</button></span></div>
-          <div class="lane" id="lane-t"><div class="bar t" id="bar-t"><span class="trim-dim l"></span><span class="trim-dim r"></span><i class="trim in" data-trim="in"></i><i class="trim out" data-trim="out"></i><em></em></div><canvas class="wave" id="wave-t"></canvas></div>
+          <div class="lane" id="lane-t" data-k="target"><canvas class="wave" id="wave-t"></canvas></div>
         </div>
         <div class="track" data-k="influencer">
           <div class="thead"><span class="tname i">Influencer</span><span class="tbtns"><button class="tb" data-t="mute" title="Mute this track (M)">M</button><button class="tb" data-t="hide" title="Hide this track's picture (H)">👁</button><button class="tb" data-t="lock" title="Lock: no moving or trimming">🔒</button></span></div>
-          <div class="lane" id="lane-i"><div class="ghost" id="ghost-i"></div><div class="bar i" id="bar-i"><i class="trim in" data-trim="iin"></i><i class="trim out" data-trim="iout"></i><em></em></div><canvas class="wave" id="wave-i"></canvas></div>
+          <div class="lane" id="lane-i" data-k="influencer"><canvas class="wave" id="wave-i"></canvas></div>
         </div>
         <div class="playhead" id="playhead"><b></b></div>
         <div class="snapline" id="snapline" hidden></div>
@@ -111,7 +118,7 @@
           <button data-preset="inf-full" title="Reaction full screen, target in a corner"><i class="p pip tr rev"></i>Me full</button>
           <button data-preset="swap" title="Swap the two boxes"><i class="p swap"></i>Swap</button>
         </div>
-        <p class="hint">Drag a clip to move it · corners resize · side handles crop · <b>Shift+drag</b> moves the picture inside its box · arrows nudge</p>
+        <p class="hint">Canvas: drag to move · corners resize · side handles crop · <b>Shift+drag</b> moves the picture inside its box · arrows nudge.<br>Timeline: click a clip to select it · drag it to move · drag its edges to trim or extend (past the end holds the last frame) · S split · Del delete · Ctrl+Z undo.</p>
       </section>
       <section id="props">
         <h3>Selected: <span id="sel-name" class="tag i">INFLUENCER</span></h3>

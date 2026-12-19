@@ -208,6 +208,26 @@ def validate_compose(data, resolve):
     spec["inf_out"] = None if inf_out in (None, 0) else _number(data, "inf_out", 0, 360000)
     trim_end = data.get("trim_end")
     spec["trim_end"] = None if trim_end in (None, 0) else _number(data, "trim_end", 0, 360000)
+    clips = data.get("clips")
+    if clips is not None:
+        if not isinstance(clips, dict):
+            raise ValueError("Invalid timeline.")
+        spec["clips"] = {}
+        for key in ("target", "influencer"):
+            items = clips.get(key) or []
+            if not isinstance(items, list) or len(items) > 300:
+                raise ValueError("Invalid timeline.")
+            checked = []
+            for clip in items:
+                if not isinstance(clip, dict):
+                    raise ValueError("Invalid timeline clip.")
+                c_in, c_out = _number(clip, "in", 0, 360000), _number(clip, "out", 0, 363600)
+                if c_out - c_in < 0.04:
+                    raise ValueError("A clip on the timeline is too short.")
+                checked.append({"in": c_in, "out": c_out, "start": _number(clip, "start", 0, 360000)})
+            spec["clips"][key] = checked
+        if not any(spec["clips"].values()):
+            raise ValueError("The timeline is empty. Add a clip first.")
     spec["vol_target"] = _number(data, "vol_target", 0, 2, 1)
     spec["vol_influencer"] = _number(data, "vol_influencer", 0, 2, 1)
     spec["duck"] = bool(data.get("duck", True))
@@ -516,7 +536,7 @@ class DownloadService:
         folder = self.data_dir / "compose"
         folder.mkdir(parents=True, exist_ok=True)
         spec_path = folder / f"{job['id']}.json"
-        keys = ("canvas", "layers", "order", "offset", "trim_start", "trim_end", "inf_in", "inf_out", "vol_target", "vol_influencer",
+        keys = ("canvas", "layers", "order", "clips", "offset", "trim_start", "trim_end", "inf_in", "inf_out", "vol_target", "vol_influencer",
                 "duck", "output", "target", "influencer")
         spec_path.write_text(json.dumps({k: job["request"].get(k) for k in keys}, ensure_ascii=False), encoding="utf-8")
         try:

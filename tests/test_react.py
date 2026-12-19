@@ -81,54 +81,76 @@ class ComposeTests(unittest.TestCase):
         base = {"canvas": {"w": 1080, "h": 1920}, "target": "t.mp4", "influencer": "i.mp4", "output": ".",
                 "layers": {"target": {"x": 0, "y": 0, "w": 1080, "h": 960, "fit": "contain"},
                            "influencer": {"x": 0, "y": 960, "w": 1080, "h": 960, "fit": "cover", "py": 0.2, "border": 6}},
-                "order": ["target", "influencer"], "offset": 3, "trim_start": 5, "trim_end": 15}
+                "order": ["target", "influencer"]}
         base.update(extra)
         return base
 
-    def test_trim_and_offset_math(self):
-        inputs, graph, label, size, duration = react.compose_plan(self.spec(), self.target, self.cam)
+    @staticmethod
+    def input_args(inputs):
+        """Split ffmpeg input options into one dict per input."""
+        groups, current = [], {}
+        for i, value in enumerate(inputs):
+            if value == "-i":
+                current["file"] = inputs[i + 1]; groups.append(current); current = {}
+            elif value in ("-ss", "-t"):
+                current[value] = float(inputs[i + 1])
+        return groups
+
+    def test_legacy_trim_and_offset(self):
+        inputs, graph, label, size, duration = react.compose_plan(
+            self.spec(offset=3, trim_start=5, trim_end=15), self.target, self.cam)
+        groups = self.input_args(inputs)
         self.assertEqual(size, (1080, 1920))
         self.assertEqual(duration, 10)
-        self.assertEqual(inputs[:4], ["-ss", "5.000", "-t", "10.000"])
-        self.assertIn("-ss", inputs[5:])           # influencer already running at the cut: skip 2 s of it
-        self.assertEqual(inputs[inputs.index("-ss", 5) + 1], "2.000")
-        self.assertEqual(inputs[inputs.index("-t", 5) + 1], "13.000")   # 15 s clip minus the 2 s skipped
+        self.assertEqual(groups[0], {"-ss": 5.0, "-t": 10.0, "file": "t.mp4"})
+        self.assertEqual(groups[1], {"-ss": 2.0, "-t": 10.0, "file": "i.mp4"})   # 2 s in at the cut, ends with the target
         self.assertIn("pad=", graph)
         self.assertEqual(label, "[a]")
 
-    def test_influencer_appears_later(self):
-        inputs, graph, _, _, _ = react.compose_plan(self.spec(offset=8), self.target, self.cam)
-        self.assertEqual(inputs.count("-ss"), 1)
-        self.assertIn("+3.000/TB", graph)
-        self.assertIn("adelay=3000", graph)
+    def test_split_clips_gaps_and_order(self):
+        clips = {"target": [{"in": 0, "out": 4, "start": 0}, {"in": 10, "out": 14, "start": 4}],
+                 "influencer": [{"in": 1, "out": 3, "start": 6}]}
+        inputs, graph, _, _, duration = react.compose_plan(self.spec(clips=clips), self.target, self.cam)
+        groups = self.input_args(inputs)
+        self.assertEqual(duration, 8)
+        self.assertEqual([g.get("-ss", 0) for g in groups], [0, 10.0, 1.0])
+        self.assertIn("+4.000/TB", graph)                 # second target clip placed at 4 s
+        self.assertIn("adelay=6000", graph)               # reaction audio at 6 s
+        self.assertIn("[t0][t1]amix=inputs=2", graph)
+        self.assertLess(graph.index("[bg][c0]"), graph.index("[c2]overlay"))
 
-    def test_order_and_muting(self):
-        _, graph, label, _, _ = react.compose_plan(self.spec(order=["influencer", "target"], vol_target=0, vol_influencer=0),
-                                                   self.target, self.cam)
-        self.assertLess(graph.index("[bg][iv]"), graph.index("[l0][tv]"))
-        self.assertIsNone(label)
+    def test_extended_clip_holds_last_frame(self):
+        clips = {"target": [{"in": 18, "out": 25, "start": 0}], "influencer": []}
+        inputs, graph, label, _, duration = react.compose_plan(self.spec(clips=clips), self.target, self.cam)
+        self.assertEqual(self.input_args(inputs)[0]["-t"], 2.0)   # only 2 s of picture left in the file
+        self.assertIn("tpad=stop_mode=clone:stop_duration=5.000", graph)
+        self.assertEqual(duration, 7)
 
-    def test_influencer_trim_and_hidden_track(self):
-        spec = self.spec(offset=8, inf_in=4, inf_out=10)
+    def test_hidden_and_muted(self):
+        spec = self.spec(clips={"target": [{"in": 0, "out": 5, "start": 0}], "influencer": [{"in": 0, "out": 5, "start": 0}]},
+                         vol_target=0, vol_influencer=0)
         spec["layers"]["target"]["hidden"] = True
-        inputs, graph, _, _, _ = react.compose_plan(spec, self.target, self.cam)
-        self.assertEqual(inputs[inputs.index("-ss", 5) + 1], "4.000")   # starts from the reaction's in point
-        self.assertEqual(inputs[inputs.index("-t", 5) + 1], "6.000")    # in 4 s .. out 10 s
-        self.assertNotIn("[tv]", graph)
-        self.assertIn("[bg][iv]overlay", graph)
-        both_hidden = self.spec(); both_hidden["layers"]["target"]["hidden"] = both_hidden["layers"]["influencer"]["hidden"] = True
-        self.assertIn("[bg]format=yuv420p[v]", react.compose_plan(both_hidden, self.target, self.cam)[1])
+        _, graph, label, _, _ = react.compose_plan(spec, self.target, self.cam)
+        self.assertNotIn("[0:v]", graph)
+        self.assertIn("[bg][c1]overlay", graph)
+        self.assertIsNone(label)
 
     def test_validate_compose(self):
         from downloader_ui.service import validate_compose
         with tempfile.TemporaryDirectory() as tmp:
             clip = Path(tmp) / "a.mp4"; clip.write_bytes(b"0")
             resolve = lambda v: str(clip) if v == "id1" else None
-            data = {**self.spec(), "target": "id1", "influencer": "id1", "output": tmp}
+            data = {**self.spec(), "target": "id1", "influencer": "id1", "output": tmp,
+                    "clips": {"target": [{"in": 0, "out": 5, "start": 0}], "influencer": []}}
             spec = validate_compose(data, resolve)
             self.assertEqual(spec["target"], str(clip))
+            self.assertEqual(spec["clips"]["target"][0]["out"], 5)
             self.assertEqual(spec["layers"]["influencer"]["border"], 6)
             with self.assertRaisesRegex(ValueError, "influencer"):
                 validate_compose({**data, "influencer": "missing"}, resolve)
             with self.assertRaises(ValueError):
                 validate_compose({**data, "canvas": {"w": 99999, "h": 10}}, resolve)
+            with self.assertRaisesRegex(ValueError, "empty"):
+                validate_compose({**data, "clips": {"target": [], "influencer": []}}, resolve)
+            with self.assertRaisesRegex(ValueError, "too short"):
+                validate_compose({**data, "clips": {"target": [{"in": 1, "out": 1, "start": 0}]}}, resolve)
